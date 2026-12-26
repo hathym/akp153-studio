@@ -308,6 +308,13 @@ export function BuiltinVectorIcon({
         </svg>
       );
 
+    case 'bookmark':
+      return (
+        <svg {...baseProps} stroke="none" fill="currentColor">
+          <path d="M6.5 4.2h11a1.5 1.5 0 0 1 1.5 1.5v14.8l-7-4.6-7 4.6V5.7a1.5 1.5 0 0 1 1.5-1.5z" />
+        </svg>
+      );
+
     default:
       return (
         <svg {...baseProps}>

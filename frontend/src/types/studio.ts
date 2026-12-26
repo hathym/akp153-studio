@@ -94,6 +94,8 @@ export interface ObsTallyState {
   streaming: boolean;
   current_scene: string;
   muted_inputs: string[];
+  known_audio_inputs?: string[];
+  chapter_count?: number;
 }
 
 export interface AudioSession {

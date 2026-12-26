@@ -65,6 +65,7 @@ export const OBS_OPTS = [
   { id: 'set_scene', label: 'Switch Scene' },
   { id: 'toggle_source', label: 'Toggle Source' },
   { id: 'toggle_mute', label: 'Mute Audio' },
+  { id: 'create_chapter', label: 'Add Chapter' },
   { id: 'toggle_studio_mode', label: 'Studio Mode' },
   { id: 'trigger_transition', label: 'Transition' },
   { id: 'screenshot', label: 'Screenshot' },
@@ -354,6 +355,26 @@ export const QUICK_ACTION_PRESETS: ActionPresetCard[] = [
     name: 'OBS Stream',
     description: 'Start / stop OBS livestream',
     slot: { action: { type: 'obs', params: { command: 'toggle_stream' } }, style: createDefaultStyle({ title: 'Stream', icon: 'webhook', accent: '#a855f7' }) },
+  },
+  {
+    id: 'preset_obs_mute',
+    category: 'OBS Studio',
+    name: 'OBS Mute Audio Source',
+    description: 'Mute/unmute an OBS audio source with live ON / MUTED feedback on the key',
+    slot: {
+      action: { type: 'obs', params: { command: 'toggle_mute', input: 'Mic/Aux' } },
+      style: createDefaultStyle({ title: 'OBS Mic', subtitle: 'Audio', icon: 'volume', accent: '#22c55e' }),
+    },
+  },
+  {
+    id: 'preset_obs_chapter',
+    category: 'OBS Studio',
+    name: 'OBS Chapter Marker',
+    description: 'Drop a Hybrid MP4 recording chapter marker with live counter on the key',
+    slot: {
+      action: { type: 'obs', params: { command: 'create_chapter', chapter_name: '' } },
+      style: createDefaultStyle({ title: 'Chapter', subtitle: 'Marker', icon: 'bookmark', accent: '#f59e0b' }),
+    },
   },
   {
     id: 'preset_folder',

@@ -308,10 +308,30 @@ class StudioEngine:
         if (action.get("type") or "") != "obs":
             return None
         tally = self.obs_tally.get_state()
-        if not tally.get("connected"):
-            return None
         params = action.get("params") or {}
         cmd = str(params.get("command") or "").lower()
+        connected = bool(tally.get("connected"))
+
+        if cmd == "create_chapter":
+            count = int(tally.get("chapter_count") or 0)
+            if count > 0:
+                return f"CH {count}" if count < 100 else f"#{count}"
+            if connected and tally.get("recording"):
+                return "CH 0"
+            return None
+
+        if cmd == "toggle_mute":
+            inp = str(params.get("input") or "").strip()
+            if not inp:
+                return None
+            if inp in (tally.get("muted_inputs") or []):
+                return "MUTED"
+            if inp in (tally.get("known_audio_inputs") or []):
+                return "ON"
+            return None
+
+        if not connected:
+            return None
         if cmd == "toggle_record" and tally.get("recording"):
             return "REC"
         if cmd == "toggle_stream" and tally.get("streaming"):
@@ -320,10 +340,6 @@ class StudioEngine:
             sc = str(params.get("scene") or "").strip()
             if sc and sc == tally.get("current_scene"):
                 return "ON"
-        if cmd == "toggle_mute":
-            inp = str(params.get("input") or "").strip()
-            if inp and inp in (tally.get("muted_inputs") or []):
-                return "MUTED"
         return None
 
     def list_uploaded_icons(self) -> list[str]:

@@ -6,6 +6,7 @@ import {
   ArrowUpFromLine,
   BatteryCharging,
   Bell,
+  Bookmark,
   Calendar,
   Camera,
   Clipboard,
@@ -868,13 +869,15 @@ export function ActionParamsEditor({
     const needsScene = cmd === 'set_scene' || cmd === 'toggle_source' || cmd === 'screenshot';
     const needsSource = cmd === 'toggle_source';
     const needsInput = cmd === 'toggle_mute';
+    const needsChapter = cmd === 'create_chapter';
+    const currentInput = String(params.input || '');
 
     return (
       <div className="params-stack">
         <div className="studio-inline-row-between">
           <Text size="xs" tone="muted">
             {obsInfo?.connected
-              ? `OBS ${obsInfo.obs_version} · ${obsInfo.scenes?.length || 0} scenes`
+              ? `OBS ${obsInfo.obs_version} · ${obsInfo.scenes?.length || 0} scenes · ${obsInfo.inputs?.length || 0} inputs`
               : obsInfo?.error
                 ? obsInfo.error
                 : 'Configure OBS WebSocket in Studio Settings'}
@@ -903,7 +906,13 @@ export function ActionParamsEditor({
                 onClick={() => setParam('command', o.id, true)}
               >
                 <span className="studio-choice-icon">
-                  <Radio size={14} />
+                  {o.id === 'create_chapter' ? (
+                    <Bookmark size={14} />
+                  ) : o.id === 'toggle_mute' ? (
+                    <VolumeX size={14} />
+                  ) : (
+                    <Radio size={14} />
+                  )}
                 </span>
                 <span>{o.label}</span>
               </button>
@@ -940,20 +949,53 @@ export function ActionParamsEditor({
         )}
 
         {needsInput && (
-          <FormField label="Audio Input Name">
-            <Input
-              value={String(params.input || '')}
-              placeholder="e.g. Mic/Aux"
-              list="obs-inputs-list"
-              onChange={(e) => setParam('input', e.target.value, false)}
-            />
+          <>
+            <FormField
+              label="Audio Input Name"
+              helperText="Shows live ON / MUTED feedback on the key (use volume or mute icon to auto-swap speaker state). Click Sync OBS to list your inputs."
+            >
+              <Input
+                value={currentInput}
+                placeholder="e.g. Mic/Aux or Desktop Audio"
+                list="obs-inputs-list"
+                onChange={(e) => setParam('input', e.target.value, false)}
+              />
+              {obsInfo?.inputs && obsInfo.inputs.length > 0 && (
+                <datalist id="obs-inputs-list">
+                  {obsInfo.inputs.map((inp) => (
+                    <option key={inp} value={inp} />
+                  ))}
+                </datalist>
+              )}
+            </FormField>
+
             {obsInfo?.inputs && obsInfo.inputs.length > 0 && (
-              <datalist id="obs-inputs-list">
+              <div className="studio-chip-grid">
                 {obsInfo.inputs.map((inp) => (
-                  <option key={inp} value={inp} />
+                  <button
+                    key={inp}
+                    type="button"
+                    className={`studio-session-pill${currentInput === inp ? ' active' : ''}`}
+                    onClick={() => setParam('input', inp, true)}
+                  >
+                    <span>{inp}</span>
+                  </button>
                 ))}
-              </datalist>
+              </div>
             )}
+          </>
+        )}
+
+        {needsChapter && (
+          <FormField
+            label="Chapter Name (optional)"
+            helperText="Leave blank for OBS auto-naming, or use {n} for numbering (e.g. Highlight {n}). Requires OBS 30.2+ Hybrid MP4 recording; displays a live chapter counter on the key."
+          >
+            <Input
+              value={String(params.chapter_name || '')}
+              placeholder="e.g. Highlight {n} (optional)"
+              onChange={(e) => setParam('chapter_name', e.target.value, false)}
+            />
           </FormField>
         )}
       </div>

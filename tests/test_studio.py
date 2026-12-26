@@ -139,5 +139,153 @@ class TestLanSecurityMiddleware(unittest.TestCase):
             srv.engine.config["obs"] = orig_obs
 
 
+class TestObsChapterAndMuteTally(unittest.TestCase):
+    def test_create_chapter_and_counter_reset_on_record_stop(self) -> None:
+        from unittest.mock import patch
+        from backend.obs_ctrl import ObsTallyMonitor, execute_obs_action
+
+        calls: list[list[tuple[str, dict]]] = []
+        monitor = ObsTallyMonitor(get_obs_cfg=lambda: {}, on_change=lambda: None)
+
+        def fake_run(_cfg, reqs):
+            calls.append(reqs)
+            rtype = reqs[0][0]
+            if rtype == "CreateRecordChapter":
+                return [{}]
+            if rtype == "ToggleRecord":
+                return [{"outputActive": False}]
+            return [{}]
+
+        with patch("backend.obs_ctrl.run_obs_requests", side_effect=fake_run):
+            msg1 = execute_obs_action({}, {"command": "create_chapter", "chapter_name": ""}, tally_monitor=monitor)
+            self.assertEqual(calls[0], [("CreateRecordChapter", {})])
+            self.assertIn("#1", msg1)
+            self.assertEqual(monitor.get_state()["chapter_count"], 1)
+
+            msg2 = execute_obs_action(
+                {}, {"command": "create_chapter", "chapter_name": "Highlight {n}"}, tally_monitor=monitor
+            )
+            self.assertEqual(calls[1], [("CreateRecordChapter", {"chapterName": "Highlight 2"})])
+            self.assertIn("Highlight 2", msg2)
+            self.assertEqual(monitor.get_state()["chapter_count"], 2)
+
+            execute_obs_action({}, {"command": "toggle_record"}, tally_monitor=monitor)
+            self.assertEqual(monitor.get_state()["chapter_count"], 0)
+
+    def test_toggle_mute_updates_tally_and_renderer(self) -> None:
+        from unittest.mock import patch
+        from backend.engine import StudioEngine
+        from backend.obs_ctrl import execute_obs_action
+        from backend.renderer import render_tile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            eng = StudioEngine(Path(tmp))
+            mute_action = {"type": "obs", "params": {"command": "toggle_mute", "input": "Mic/Aux"}}
+            chapter_action = {"type": "obs", "params": {"command": "create_chapter", "chapter_name": ""}}
+
+            self.assertIsNone(eng._obs_tally_for_action(mute_action))
+            self.assertIsNone(eng._obs_tally_for_action(chapter_action))
+
+            with patch("backend.obs_ctrl.run_obs_requests", return_value=[{"inputMuted": True}]):
+                res_m = execute_obs_action({}, mute_action["params"], tally_monitor=eng.obs_tally)
+            self.assertIn("MUTED", res_m)
+            self.assertEqual(eng._obs_tally_for_action(mute_action), "MUTED")
+
+            with patch("backend.obs_ctrl.run_obs_requests", return_value=[{"inputMuted": False}]):
+                res_u = execute_obs_action({}, mute_action["params"], tally_monitor=eng.obs_tally)
+            self.assertIn("UNMUTED", res_u)
+            self.assertEqual(eng._obs_tally_for_action(mute_action), "ON")
+
+            eng.obs_tally._update(connected=True, recording=True)
+            self.assertEqual(eng._obs_tally_for_action(chapter_action), "CH 0")
+            eng.obs_tally.increment_chapter()
+            self.assertEqual(eng._obs_tally_for_action(chapter_action), "CH 1")
+
+            # Verify Pillow tile rendering for MUTED, ON, and Chapter badges + bookmark glyph
+            img_muted = render_tile({"title": "Mic", "icon": "volume"}, obs_tally_label="MUTED")
+            img_on = render_tile({"title": "Mic", "icon": "mute"}, obs_tally_label="ON")
+            img_ch = render_tile({"title": "Chapter", "icon": "bookmark"}, obs_tally_label="CH 1")
+            self.assertEqual(img_muted.size, (95, 95))
+            self.assertEqual(img_on.size, (95, 95))
+            self.assertEqual(img_ch.size, (95, 95))
+            self.assertNotEqual(img_muted.tobytes(), img_on.tobytes())
+
+    def test_obs_tally_monitor_syncs_initial_mutes_and_events_over_ws(self) -> None:
+        import asyncio
+        import websockets
+        from backend.obs_ctrl import ObsTallyMonitor
+
+        async def scenario() -> dict:
+            events_ready = asyncio.Event()
+
+            async def mock_obs_server(ws):
+                await ws.send(json.dumps({"op": 0, "d": {"obsWebSocketVersion": "5.5.0", "rpcVersion": 1}}))
+                ident = json.loads(await ws.recv())
+                assert ident.get("op") == 1
+                await ws.send(json.dumps({"op": 2, "d": {"negotiatedRpcVersion": 1}}))
+
+                mute_replies_sent = 0
+                while True:
+                    raw = await ws.recv()
+                    msg = json.loads(raw)
+                    if msg.get("op") != 6:
+                        continue
+                    d = msg["d"]
+                    rid = d["requestId"]
+                    rtype = d["requestType"]
+                    rdata = d.get("requestData") or {}
+
+                    if rtype == "GetRecordStatus":
+                        await ws.send(json.dumps({"op": 7, "d": {"requestId": rid, "requestStatus": {"result": True}, "responseData": {"outputActive": True}}}))
+                    elif rtype == "GetStreamStatus":
+                        await ws.send(json.dumps({"op": 7, "d": {"requestId": rid, "requestStatus": {"result": True}, "responseData": {"outputActive": False}}}))
+                    elif rtype == "GetCurrentProgramScene":
+                        await ws.send(json.dumps({"op": 7, "d": {"requestId": rid, "requestStatus": {"result": True}, "responseData": {"currentProgramSceneName": "Main"}}}))
+                    elif rtype == "GetInputList":
+                        await ws.send(json.dumps({"op": 7, "d": {"requestId": rid, "requestStatus": {"result": True}, "responseData": {"inputs": [{"inputName": "Mic/Aux"}, {"inputName": "Desktop Audio"}, {"inputName": "Logo Image"}]}}}))
+                    elif rtype == "GetInputMute":
+                        iname = rdata.get("inputName")
+                        if iname == "Mic/Aux":
+                            await ws.send(json.dumps({"op": 7, "d": {"requestId": rid, "requestStatus": {"result": True}, "responseData": {"inputMuted": True}}}))
+                        elif iname == "Desktop Audio":
+                            await ws.send(json.dumps({"op": 7, "d": {"requestId": rid, "requestStatus": {"result": True}, "responseData": {"inputMuted": False}}}))
+                        else:
+                            # Non-audio input returns result=False in OBS WebSocket v5
+                            await ws.send(json.dumps({"op": 7, "d": {"requestId": rid, "requestStatus": {"result": False, "comment": "Not an audio source"}}}))
+                        mute_replies_sent += 1
+                        if mute_replies_sent == 3:
+                            events_ready.set()
+                            # Emit live rename & mute change events
+                            await asyncio.sleep(0.05)
+                            await ws.send(json.dumps({"op": 5, "d": {"eventType": "InputNameChanged", "eventData": {"oldInputName": "Mic/Aux", "inputName": "Shure SM7B"}}}))
+                            await ws.send(json.dumps({"op": 5, "d": {"eventType": "InputMuteStateChanged", "eventData": {"inputName": "Desktop Audio", "inputMuted": True}}}))
+                            await asyncio.sleep(0.15)
+                            return
+
+            async with websockets.serve(mock_obs_server, "127.0.0.1", 0) as server:
+                port = server.sockets[0].getsockname()[1]
+                cfg = {"host": "127.0.0.1", "port": port, "password": "", "tally_enabled": True}
+                monitor = ObsTallyMonitor(get_obs_cfg=lambda: cfg, on_change=lambda: None)
+
+                async def run_client():
+                    try:
+                        await monitor._listen_session(cfg)
+                    except websockets.exceptions.ConnectionClosed:
+                        pass
+
+                client_task = asyncio.create_task(run_client())
+                await asyncio.wait_for(events_ready.wait(), timeout=3.0)
+                await asyncio.sleep(0.25)
+                monitor.stop()
+                await asyncio.wait_for(client_task, timeout=3.0)
+                return monitor.get_state()
+
+        state = asyncio.run(scenario())
+        self.assertTrue(state["recording"])
+        self.assertEqual(state["current_scene"], "Main")
+        self.assertEqual(state["muted_inputs"], ["Desktop Audio", "Shure SM7B"])
+        self.assertEqual(state["known_audio_inputs"], ["Desktop Audio", "Shure SM7B"])
+
+
 if __name__ == "__main__":
     unittest.main()

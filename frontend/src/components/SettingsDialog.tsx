@@ -865,7 +865,7 @@ export function SettingsDialog({
                       onCheckedChange={(checked) => onUpdateSettings({ obs: { tally_enabled: checked } })}
                     />
                     <span>
-                      Live OBS Tally Sync (auto-highlight REC / LIVE / active scene / mute)
+                      Live OBS Tally Sync (auto-highlight REC / LIVE / active scene / audio mute / chapters)
                       {obsTally?.connected && ' · Connected'}
                     </span>
                   </label>

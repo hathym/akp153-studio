@@ -401,7 +401,7 @@ Action param hints:
 - media: {{"command":"play_pause|prev|next|stop|vol_up|vol_down|vol_mute"}}
 - app_volume: {{"process":"spotify.exe","mode":"mute|up|down|set","step":10,"value":50}}
 - audio_device: {{"mode":"cycle|mic_mute"}}
-- obs: {{"command":"toggle_record|toggle_stream|toggle_vcam|set_scene|toggle_mute|toggle_studio_mode|trigger_transition|screenshot","scene":"","input":""}}
+- obs: {{"command":"toggle_record|toggle_stream|toggle_vcam|set_scene|toggle_mute|create_chapter|toggle_studio_mode|trigger_transition|screenshot","scene":"","input":"","chapter_name":""}}
 - ai_prompt: {{"prompt":"...","input_mode":"selection|clipboard|screen_window|screen_full|static","output_mode":"replace_paste|clipboard|type|console"}}
 - widget: {{"kind":"clock|calendar|weather|world_clock|stopwatch|countdown|now_playing|python_widget|page_indicator|cpu|ram|gpu|disk|battery|net_down|net_up|note|audio_meter", ...}}
 """

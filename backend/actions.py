@@ -494,7 +494,7 @@ def execute_action(
 
     if atype == "obs":
         obs_cfg = engine.config.get("obs") or {}
-        return execute_obs_action(obs_cfg, params)
+        return execute_obs_action(obs_cfg, params, tally_monitor=engine.obs_tally)
 
     if atype == "ai_prompt":
         llm_cfg = engine.config.get("llm") or {}

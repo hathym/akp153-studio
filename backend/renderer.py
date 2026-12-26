@@ -48,6 +48,7 @@ BUILTIN_ICONS = [
     "star",
     "check",
     "bell",
+    "bookmark",
 ]
 
 _FONT_CACHE: dict[tuple[str, int], ImageFont.FreeTypeFont | ImageFont.ImageFont] = {}
@@ -396,6 +397,15 @@ def _draw_vector_icon(
         draw.arc([cx - r * 0.56, cy - r * 0.66, cx + r * 0.56, cy + r * 0.42], 180, 360, fill=color, width=w + 1)
         draw.line([(cx - r * 0.56, cy - r * 0.12), (cx - r * 0.70, cy + r * 0.42), (cx + r * 0.70, cy + r * 0.42), (cx + r * 0.56, cy - r * 0.12)], fill=color, width=w)
         draw.ellipse([cx - r * 0.18, cy + r * 0.46, cx + r * 0.18, cy + r * 0.76], fill=color)
+    elif name == "bookmark":
+        pts = [
+            (cx - r * 0.52, cy - r * 0.74),
+            (cx + r * 0.52, cy - r * 0.74),
+            (cx + r * 0.52, cy + r * 0.76),
+            (cx, cy + r * 0.34),
+            (cx - r * 0.52, cy + r * 0.76),
+        ]
+        draw.polygon(pts, fill=color)
 
 
 def render_tile(
@@ -590,6 +600,10 @@ def render_tile(
         return img.resize((size, size), Image.Resampling.LANCZOS)
 
     # --- Standard / Custom Image / Vector / Typographic Tile ---
+    if obs_tally_label == "MUTED":
+        # Subtle crimson wash so muted audio keys stand out immediately in peripheral vision
+        draw.rectangle([0, 0, S, S], fill=(220, 38, 38, 48))
+
     if has_custom_image and (title or subtitle):
         if text_align == "top":
             draw.rectangle([0, 0, S, int(S * 0.44)], fill=(10, 12, 18, 175))
@@ -598,15 +612,31 @@ def render_tile(
         else:
             draw.rectangle([0, int(S * 0.56), S, S], fill=(10, 12, 18, 175))
 
+    is_chapter_tally = bool(obs_tally_label and (obs_tally_label.startswith("CH ") or obs_tally_label.startswith("#")))
+
     if show_border:
         bw = 6 if (toggled or pressed or obs_tally_label) else 4
-        tally_col = (239, 68, 68) if obs_tally_label in ("REC", "MUTED") else ((192, 132, 252) if obs_tally_label == "LIVE" else (34, 197, 94))
+        if obs_tally_label in ("REC", "MUTED"):
+            tally_col = (239, 68, 68)
+        elif obs_tally_label == "LIVE":
+            tally_col = (192, 132, 252)
+        elif is_chapter_tally:
+            tally_col = (245, 158, 11)
+        else:
+            tally_col = (34, 197, 94)
         base_col = tally_col if obs_tally_label else accent
         border_col = (*base_col, 255 if (toggled or pressed or obs_tally_label) else 205)
         draw.rounded_rectangle([5, 5, S - 6, S - 6], radius=22, outline=border_col, width=bw)
 
     if obs_tally_label:
-        pill_col = (239, 68, 68, 240) if obs_tally_label in ("REC", "MUTED") else ((168, 85, 247, 240) if obs_tally_label == "LIVE" else (34, 197, 94, 240))
+        if obs_tally_label in ("REC", "MUTED"):
+            pill_col = (239, 68, 68, 240)
+        elif obs_tally_label == "LIVE":
+            pill_col = (168, 85, 247, 240)
+        elif is_chapter_tally:
+            pill_col = (217, 119, 6, 245)
+        else:
+            pill_col = (34, 197, 94, 240)
         draw.rounded_rectangle([S - 66, 12, S - 12, 34], radius=10, fill=pill_col)
         draw.text((S - 39, 23), obs_tally_label[:5], fill=(255, 255, 255), font=_get_font(15, bold=True), anchor="mm")
     elif toggled:
@@ -616,6 +646,17 @@ def render_tile(
 
     if has_long_press:
         draw.ellipse([S - 22, S - 22, S - 13, S - 13], fill=(*accent, 190))
+
+    # Reflect live OBS audio mute/unmute state directly in speaker icons
+    effective_icon = icon_name
+    icon_color = accent
+    if icon_name in ("volume", "mute"):
+        if obs_tally_label == "MUTED":
+            effective_icon = "mute"
+            icon_color = (248, 113, 113)
+        elif obs_tally_label == "ON":
+            effective_icon = "volume"
+            icon_color = (34, 197, 94)
 
     emoji_char = str(style.get("emoji") or "").strip()
 
@@ -643,17 +684,17 @@ def render_tile(
         if subtitle:
             sy_e = 0.34 if text_align == "top" else 0.87
             draw.text((cx, int(S * sy_e)), subtitle, fill=(203, 213, 225), font=_get_font(int(S * 0.11 * font_mult)), anchor="mm")
-    elif icon_name and icon_name != "none" and icon_name in BUILTIN_ICONS:
+    elif effective_icon and effective_icon != "none" and effective_icon in BUILTIN_ICONS:
         if title or subtitle:
             if text_align == "top":
-                _draw_vector_icon(draw, icon_name, cx, int(S * 0.66), int(S * 0.20 * icon_scale_pct), accent)
+                _draw_vector_icon(draw, effective_icon, cx, int(S * 0.66), int(S * 0.20 * icon_scale_pct), icon_color)
                 if title:
                     t_scale = (0.16 if len(title) <= 6 else 0.13) * font_mult
                     draw.text((cx, int(S * 0.22)), title, fill=fg, font=_get_font(int(S * t_scale), bold=True), anchor="mm")
                 if subtitle:
                     draw.text((cx, int(S * 0.36)), subtitle, fill=(203, 213, 225), font=_get_font(int(S * 0.11 * font_mult)), anchor="mm")
             else:
-                _draw_vector_icon(draw, icon_name, cx, int(S * 0.34), int(S * 0.21 * icon_scale_pct), accent)
+                _draw_vector_icon(draw, effective_icon, cx, int(S * 0.34), int(S * 0.21 * icon_scale_pct), icon_color)
                 if title:
                     t_scale = (0.165 if len(title) <= 6 else (0.138 if len(title) <= 10 else 0.115)) * font_mult
                     f_t = _get_font(int(S * t_scale), bold=True)
@@ -662,7 +703,7 @@ def render_tile(
                     f_s = _get_font(int(S * 0.115 * font_mult), bold=False)
                     draw.text((cx, int(S * 0.85)), subtitle, fill=(203, 213, 225), font=f_s, anchor="mm")
         else:
-            _draw_vector_icon(draw, icon_name, cx, cx, int(S * 0.30 * icon_scale_pct), accent)
+            _draw_vector_icon(draw, effective_icon, cx, cx, int(S * 0.30 * icon_scale_pct), icon_color)
     else:
         ty_single = 0.26 if text_align == "top" else (0.74 if text_align == "bottom" else 0.50)
         if title and subtitle:

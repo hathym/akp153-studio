@@ -12,6 +12,10 @@ Built with a zero-DLL pure-Python USB HID driver (`ctypes` over Windows `hid.dll
 
 ## Screenshots
 
+| OBS Live Tally & Chapter Markers | OBS Audio Source Mute & Synced Inputs |
+| :---: | :---: |
+| ![OBS Live Tally & Chapter Markers](docs/screenshots/studio-obs-chapters.png) | ![OBS Audio Source Mute & Synced Inputs](docs/screenshots/studio-obs-mute.png) |
+
 | Python Script Editor & AI Copilot | AI Studio (18-Key Profile Generator) |
 | :---: | :---: |
 | ![Python 3 Syntax Editor & AI Copilot](docs/screenshots/studio-python-copilot.png) | ![AI Studio Profile & Key Generator](docs/screenshots/studio-ai-studio.png) |
@@ -28,7 +32,7 @@ Built with a zero-DLL pure-Python USB HID driver (`ctypes` over Windows `hid.dll
 - **Profiles, Pages, & Nested Sub-Folders:** Auto-switch profiles based on the focused Windows `.exe`, 1-click starter templates, undo/redo (`Ctrl+Z` / `Ctrl+Y`), cross-page copy/paste, and drag-and-drop key rearrangement.
 - **26 Action Types & 18 Live Widgets:**
   - **Widgets:** Clock, Tear-off Calendar, Live Weather, World Clock, Stopwatch, Countdown Timer, Windows Now Playing (SMTC album art), CPU / RAM / NVIDIA GPU / Disk / Battery / Network Speed, Live Audio Spectrum Bars, Note/Counter, and **Custom Python Live Widgets**.
-  - **Audio & OBS Studio:** Windows playback device switcher, mic mute toggle, per-app volume mixer (`pycaw`), multi-clip soundboard, and OBS WebSocket v5 control with live REC / LIVE / active-scene / mute tally sync.
+  - **Audio & OBS Studio:** Windows playback device switcher, mic mute toggle, per-app volume mixer (`pycaw`), multi-clip soundboard, and OBS WebSocket v5 control (recording, streaming, scenes, source visibility, audio mute, Hybrid MP4 chapter markers) with live REC / LIVE / active-scene / audio-mute / chapter-counter tally sync.
   - **Windows Automation:** Hotkeys (tap or hold), Push-to-Talk, Unicode typing, shell commands, Win32 window manager (Always-on-Top, monitor cycling, snap), mouse macros, webhooks, and inline/file Python scripts with a syntax-highlighted editor.
 - **OpenAI-Compatible AI Integration:**
   - Works with OpenAI, local **Ollama**, **LM Studio**, **OpenRouter**, **Groq**, **Google Gemini (OpenAI-compat)**, or any custom `/v1` endpoint.
@@ -36,7 +40,7 @@ Built with a zero-DLL pure-Python USB HID driver (`ctypes` over Windows `hid.dll
   - **AI Studio:** Generate single keys, complete 18-key profiles, or harmonize page styling from natural language.
   - **Python AI Copilot** inside script & widget editors, plus `ask_ai()` available in custom Python scripts.
 - **Wireless Phone / Tablet Touch Deck:** Scan the QR code in Settings to mirror and trigger your deck over Wi-Fi, protected by a per-install pairing token and localhost-only admin restrictions.
-- **Icon Packs & Custom Tile Designer:** Import `.sdIconPack` / `.zip` icon packs, crop custom PNG/GIF icons, pick color emojis or 32 built-in vector icons, and configure 2-state toggle & long-press behaviors.
+- **Icon Packs & Custom Tile Designer:** Import `.sdIconPack` / `.zip` icon packs, crop custom PNG/GIF icons, pick color emojis or 33 built-in vector icons, and configure 2-state toggle & long-press behaviors.
 
 ---
 

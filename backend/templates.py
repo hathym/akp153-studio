@@ -105,9 +105,11 @@ def build_template_profile(template_id: str) -> dict[str, Any]:
             "6": make_slot("obs", {"command": "set_scene", "scene": "Main"}, title="Scene 1", subtitle="Main", icon="layers", accent="#22c55e"),
             "7": make_slot("obs", {"command": "set_scene", "scene": "Starting Soon"}, title="Scene 2", subtitle="Intro", icon="layers", accent="#38bdf8"),
             "8": make_slot("obs", {"command": "set_scene", "scene": "BRB"}, title="Scene 3", subtitle="BRB", icon="layers", accent="#f59e0b"),
-            "9": make_slot("obs", {"command": "toggle_mute", "input": "Mic/Aux"}, title="OBS Mic", icon="mute", accent="#f43f5e"),
-            "10": make_slot("obs", {"command": "screenshot"}, title="Snap", icon="star", accent="#AFE4FF"),
+            "9": make_slot("obs", {"command": "toggle_mute", "input": "Mic/Aux"}, title="OBS Mic", subtitle="Audio", icon="volume", accent="#22c55e"),
+            "10": make_slot("obs", {"command": "toggle_mute", "input": "Desktop Audio"}, title="Desktop", subtitle="Audio", icon="volume", accent="#38bdf8"),
             "11": make_slot("widget", {"kind": "cpu"}, title="CPU", icon="cpu", bg="#141824", bg2="#0b0e16", accent="#22c55e"),
+            "12": make_slot("obs", {"command": "create_chapter", "chapter_name": ""}, title="Chapter", subtitle="Marker", icon="bookmark", accent="#f59e0b"),
+            "13": make_slot("obs", {"command": "screenshot"}, title="Snap", icon="star", accent="#AFE4FF"),
             "17": make_slot("widget", {"kind": "gpu"}, title="GPU", icon="bolt", bg="#141824", bg2="#0b0e16", accent="#FF784F"),
         }
         return {"id": new_id("prof"), "name": "OBS Studio", "app_match": "obs64.exe", "pages": [{"id": new_id("page"), "name": "Broadcast", "slots": slots}]}
