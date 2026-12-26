@@ -6,6 +6,20 @@ Built with a zero-DLL pure-Python USB HID driver (`ctypes` over Windows `hid.dll
 
 > **Disclaimer:** AKP153 Studio is an independent open-source project and is not affiliated with, endorsed by, or associated with Ajazz or Mirabox.
 
+![AKP153 Studio — Main Workspace & Live Widgets](docs/screenshots/studio-main.png)
+
+---
+
+## Screenshots
+
+| Python Script Editor & AI Copilot | AI Studio (18-Key Profile Generator) |
+| :---: | :---: |
+| ![Python 3 Syntax Editor & AI Copilot](docs/screenshots/studio-python-copilot.png) | ![AI Studio Profile & Key Generator](docs/screenshots/studio-ai-studio.png) |
+
+| Light (Milk) Theme & Draggable Action Library |
+| :---: |
+| ![Light Mode & Action Library Drawer](docs/screenshots/studio-light-library.png) |
+
 ---
 
 ## Features
