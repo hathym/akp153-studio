@@ -1,0 +1,1068 @@
+"""Central runtime engine connecting config, Pillow renderer, widgets, audio, OBS, folders, GIFs, HID deck, and WebSockets."""
+
+from __future__ import annotations
+
+import asyncio
+import copy
+import json
+import threading
+import time
+from collections import deque
+from pathlib import Path
+from typing import Any, Optional
+
+import psutil
+
+from .actions import execute_action, get_foreground_process_name, send_hotkey_down, send_hotkey_up
+from .audio_ctrl import get_master_audio_peak
+from .driver import AKP153Device, KEY_COUNT, SIDE_SLOTS, find_devices
+from .icon_packs import IconPackManager
+from .models import create_default_config, ensure_valid_config, make_slot, new_id, redact_config_secrets
+from .obs_ctrl import ObsTallyMonitor
+from .renderer import (
+    get_wallpaper_slice,
+    image_to_data_url,
+    is_animated_image,
+    render_empty_slot,
+    render_tile,
+)
+from .templates import build_template_profile
+from .tray import get_start_with_windows, set_start_with_windows
+from .widgets import WidgetManager
+
+
+class StudioEngine:
+    """Thread-safe controller bridging physical AKP153 deck(s) and the Web UI."""
+
+    def __init__(self, data_dir: Path):
+        self.data_dir = data_dir
+        self.project_root = data_dir.parent
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        self.icons_dir = self.data_dir / "icons"
+        self.icons_dir.mkdir(parents=True, exist_ok=True)
+        self.packs_dir = self.data_dir / "icon_packs"
+        self.packs_dir.mkdir(parents=True, exist_ok=True)
+        self.config_path = self.data_dir / "config.json"
+
+        self._lock = threading.RLock()
+        self.config: dict[str, Any] = self._load_config()
+        self.widgets = WidgetManager()
+        self.icon_packs = IconPackManager(self.packs_dir)
+        self.obs_tally = ObsTallyMonitor(
+            get_obs_cfg=lambda: self.config.get("obs") or {},
+            on_change=self._on_obs_tally_change,
+        )
+
+        self.page_indices: dict[str, int] = {}
+        self.folder_stack: list[int] = []  # sequence of slot keys entered from active page
+        self.toggle_states: dict[str, bool] = {}  # slot_uid -> bool
+        self.cycle_indices: dict[str, int] = {}  # slot_uid -> int
+        self.pressed_keys: set[int] = set()
+        self.logs: deque[dict[str, Any]] = deque(maxlen=150)
+
+        # Long-press & push-to-talk runtime state
+        self._long_timers: dict[int, threading.Timer] = {}
+        self._long_fired: set[int] = set()
+        self._held_vks: dict[int, list[int]] = {}
+
+        self._device: Optional[AKP153Device] = None
+        self._last_error: str = ""
+        self._asleep: bool = False
+        self._last_activity = time.monotonic()
+        self._manual_profile_until = 0.0
+        self._previews: dict[int, str] = {}
+        self._anim_frame: int = 0
+
+        self._stop_event = threading.Event()
+        self._threads: list[threading.Thread] = []
+        self._loop: Optional[asyncio.AbstractEventLoop] = None
+        self._ws_clients: set[Any] = set()
+        self._ws_is_local: dict[Any, bool] = {}
+
+    # --- Persistence ---
+    def _load_config(self) -> dict[str, Any]:
+        if self.config_path.is_file():
+            try:
+                raw = json.loads(self.config_path.read_text(encoding="utf-8"))
+                return ensure_valid_config(raw)
+            except Exception:
+                pass
+        cfg = create_default_config()
+        self._save_config_unlocked(cfg)
+        return cfg
+
+    def _save_config_unlocked(self, cfg: dict[str, Any]) -> None:
+        tmp = self.config_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+        tmp.replace(self.config_path)
+
+    def save_config(self) -> None:
+        with self._lock:
+            self._save_config_unlocked(self.config)
+
+    # --- WebSocket Broadcast ---
+    def attach_loop(self, loop: asyncio.AbstractEventLoop) -> None:
+        self._loop = loop
+
+    def register_ws(self, ws: Any, *, is_local: bool = True) -> None:
+        self._ws_clients.add(ws)
+        self._ws_is_local[ws] = is_local
+
+    def unregister_ws(self, ws: Any) -> None:
+        self._ws_clients.discard(ws)
+        self._ws_is_local.pop(ws, None)
+
+    def _broadcast(self, msg_type: str, payload: Any) -> None:
+        loop = self._loop
+        if loop is None or not self._ws_clients:
+            return
+        local_text = json.dumps({"type": msg_type, "payload": payload})
+        remote_text: Optional[str] = None
+        if msg_type == "state" and isinstance(payload, dict) and isinstance(payload.get("config"), dict):
+            redacted = dict(payload)
+            redacted["config"] = redact_config_secrets(payload["config"])
+            remote_text = json.dumps({"type": msg_type, "payload": redacted})
+        for ws in list(self._ws_clients):
+            try:
+                is_local = self._ws_is_local.get(ws, True)
+                text = local_text if (is_local or remote_text is None) else remote_text
+                asyncio.run_coroutine_threadsafe(ws.send_text(text), loop)
+            except Exception:
+                pass
+
+    def add_log(self, level: str, message: str) -> None:
+        entry = {"ts": time.strftime("%H:%M:%S"), "level": level, "message": message}
+        with self._lock:
+            self.logs.append(entry)
+        self._broadcast("log", entry)
+
+    # --- Profile, Page & Folder Helpers ---
+    def get_active_profile(self) -> dict[str, Any]:
+        with self._lock:
+            pid = self.config["active_profile_id"]
+            for p in self.config["profiles"]:
+                if p["id"] == pid:
+                    return p
+            return self.config["profiles"][0]
+
+    def get_active_page_index(self) -> int:
+        with self._lock:
+            prof = self.get_active_profile()
+            idx = self.page_indices.get(prof["id"], 0)
+            if idx < 0 or idx >= len(prof["pages"]):
+                idx = 0
+                self.page_indices[prof["id"]] = 0
+            return idx
+
+    def get_active_page(self) -> dict[str, Any]:
+        with self._lock:
+            prof = self.get_active_profile()
+            return prof["pages"][self.get_active_page_index()]
+
+    def get_active_slots_dict(self) -> dict[str, Any]:
+        """Return the mutable slots dict for the active page OR current nested folder."""
+        with self._lock:
+            page = self.get_active_page()
+            slots = page.setdefault("slots", {})
+            valid_stack: list[int] = []
+            for fk in self.folder_stack:
+                parent_slot = slots.get(str(fk))
+                if not parent_slot or (parent_slot.get("action") or {}).get("type") != "folder":
+                    break
+                valid_stack.append(fk)
+                slots = parent_slot.setdefault("folder_slots", {})
+            self.folder_stack = valid_stack
+            return slots
+
+    def get_folder_breadcrumbs(self) -> list[dict[str, Any]]:
+        with self._lock:
+            page = self.get_active_page()
+            crumbs = [{"depth": 0, "name": page.get("name", "Page")}]
+            slots = page.get("slots", {})
+            for idx, fk in enumerate(self.folder_stack, start=1):
+                parent_slot = slots.get(str(fk))
+                if not parent_slot or (parent_slot.get("action") or {}).get("type") != "folder":
+                    break
+                fname = (
+                    parent_slot.get("folder_name")
+                    or (parent_slot.get("style") or {}).get("title")
+                    or f"Folder {fk}"
+                )
+                crumbs.append({"depth": idx, "name": fname})
+                slots = parent_slot.get("folder_slots") or {}
+            return crumbs
+
+    def slot_uid(self, slot_key: int) -> str:
+        with self._lock:
+            prof = self.get_active_profile()
+            page = self.get_active_page()
+            path = "/".join(str(k) for k in self.folder_stack)
+            return f"{prof['id']}:{page['id']}:{path}:{slot_key}"
+
+    def next_cycle_index(self, slot_key: int, count: int) -> int:
+        if count <= 0:
+            return 0
+        uid = self.slot_uid(slot_key)
+        with self._lock:
+            idx = self.cycle_indices.get(uid, 0) % count
+            self.cycle_indices[uid] = (idx + 1) % count
+            return idx
+
+    def enter_folder(self, slot_key: int) -> None:
+        with self._lock:
+            slots = self.get_active_slots_dict()
+            slot = slots.get(str(slot_key))
+            if not slot or (slot.get("action") or {}).get("type") != "folder":
+                return
+            slot.setdefault("folder_slots", {})
+            self.folder_stack.append(int(slot_key))
+            # Auto-seed a Back button at slot 0 on first open if slot 0 is empty
+            sub_slots = self.get_active_slots_dict()
+            if "0" not in sub_slots:
+                sub_slots["0"] = make_slot(
+                    "folder_back", {}, title="Back", icon="back", accent="#FFE58F"
+                )
+                self._save_config_unlocked(self.config)
+        self.render_all(force_hw=True)
+        self._broadcast("state", self.get_full_state())
+
+    def exit_folder(self) -> None:
+        with self._lock:
+            if not self.folder_stack:
+                return
+            self.folder_stack.pop()
+        self.render_all(force_hw=True)
+        self._broadcast("state", self.get_full_state())
+
+    def exit_to_depth(self, depth: int) -> None:
+        with self._lock:
+            d = max(0, int(depth))
+            self.folder_stack = self.folder_stack[:d]
+        self.render_all(force_hw=True)
+        self._broadcast("state", self.get_full_state())
+
+    # --- Device Status & Multi-Device ---
+    def device_status(self) -> dict[str, Any]:
+        dev = self._device
+        avail = []
+        try:
+            avail = [d.to_dict() for d in find_devices()]
+        except Exception:
+            pass
+        return {
+            "connected": dev is not None and dev.is_open,
+            "asleep": self._asleep,
+            "info": dev.info.to_dict() if dev else None,
+            "error": self._last_error,
+            "brightness": self.config.get("brightness", 80),
+            "available_devices": avail,
+        }
+
+    def select_device(self, serial: str) -> None:
+        with self._lock:
+            self.config["preferred_device_serial"] = serial.strip()
+            self._save_config_unlocked(self.config)
+            old = self._device
+            self._device = None
+        if old is not None:
+            try:
+                old.close()
+            except Exception:
+                pass
+        self._try_connect()
+        self._broadcast("device", self.device_status())
+
+    def get_full_state(self) -> dict[str, Any]:
+        with self._lock:
+            prof = self.get_active_profile()
+            page_idx = self.get_active_page_index()
+            page = prof["pages"][page_idx]
+            active_slots = self.get_active_slots_dict()
+            toggles = {
+                str(k): self.toggle_states.get(self.slot_uid(k), False)
+                for k in range(KEY_COUNT)
+            }
+            return {
+                "device": self.device_status(),
+                "config": copy.deepcopy(self.config),
+                "active_profile_id": prof["id"],
+                "active_page_index": page_idx,
+                "active_page_id": page["id"],
+                "active_slots": copy.deepcopy(active_slots),
+                "folder_breadcrumbs": self.get_folder_breadcrumbs(),
+                "previews": dict(self._previews),
+                "toggles": toggles,
+                "pressed": sorted(self.pressed_keys),
+                "logs": list(self.logs),
+                "icons": self.list_uploaded_icons(),
+                "icon_packs": self.icon_packs.list_packs(),
+                "start_with_windows": get_start_with_windows(),
+                "obs_tally": self.obs_tally.get_state(),
+            }
+
+    def _on_obs_tally_change(self) -> None:
+        self.render_all(force_hw=False)
+        self._broadcast("obs_tally", self.obs_tally.get_state())
+
+    def _obs_tally_for_action(self, action: dict[str, Any]) -> Optional[str]:
+        if (action.get("type") or "") != "obs":
+            return None
+        tally = self.obs_tally.get_state()
+        if not tally.get("connected"):
+            return None
+        params = action.get("params") or {}
+        cmd = str(params.get("command") or "").lower()
+        if cmd == "toggle_record" and tally.get("recording"):
+            return "REC"
+        if cmd == "toggle_stream" and tally.get("streaming"):
+            return "LIVE"
+        if cmd == "set_scene":
+            sc = str(params.get("scene") or "").strip()
+            if sc and sc == tally.get("current_scene"):
+                return "ON"
+        if cmd == "toggle_mute":
+            inp = str(params.get("input") or "").strip()
+            if inp and inp in (tally.get("muted_inputs") or []):
+                return "MUTED"
+        return None
+
+    def list_uploaded_icons(self) -> list[str]:
+        exts = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
+        if not self.icons_dir.is_dir():
+            return []
+        return sorted(p.name for p in self.icons_dir.iterdir() if p.is_file() and p.suffix.lower() in exts)
+
+    # --- Rendering & Hardware Sync ---
+    def _wallpaper_path(self, key: str = "wallpaper") -> Optional[Path]:
+        fname = str(self.config.get(key) or "").strip()
+        if not fname:
+            return None
+        p = self.icons_dir / Path(fname).name
+        return p if p.is_file() else None
+
+    def _render_slot_image(self, slot_key: int) -> tuple[Any, bool]:
+        slots = self.get_active_slots_dict()
+        slot_str = str(slot_key)
+        slot_cfg = slots.get(slot_str)
+        size = 82 if slot_key in SIDE_SLOTS else 95
+
+        if not slot_cfg:
+            wp_slice = get_wallpaper_slice(self._wallpaper_path("wallpaper"), slot_key, size)
+            return (render_empty_slot(size, wp_slice), False)
+
+        uid = self.slot_uid(slot_key)
+        toggled = bool(slot_cfg.get("toggle_enabled")) and self.toggle_states.get(uid, False)
+        style = (slot_cfg.get("style_on") if toggled else slot_cfg.get("style")) or {}
+        action = slot_cfg.get("action") or {}
+        atype = action.get("type") or "none"
+        pressed = slot_key in self.pressed_keys
+
+        if atype == "widget":
+            params = action.get("params") or {}
+            kind = str(params.get("kind") or "clock")
+            prof = self.get_active_profile()
+            page_idx = self.get_active_page_index()
+            page = prof["pages"][page_idx]
+            peak = get_master_audio_peak() if kind == "audio_meter" else None
+            wdata = self.widgets.get_render_data(
+                kind,
+                uid,
+                params,
+                page_index=page_idx,
+                page_count=len(prof["pages"]),
+                page_name=page.get("name", ""),
+                audio_peak=peak,
+            )
+            img = render_tile(
+                style,
+                size=size,
+                icons_dir=self.icons_dir,
+                icon_packs=self.icon_packs,
+                toggled=toggled,
+                widget_data=wdata,
+                pressed=pressed,
+                anim_frame=self._anim_frame,
+            )
+            return (img, True)
+
+        img = render_tile(
+            style,
+            size=size,
+            icons_dir=self.icons_dir,
+            icon_packs=self.icon_packs,
+            toggled=toggled,
+            pressed=pressed,
+            anim_frame=self._anim_frame,
+            is_folder=(atype == "folder"),
+            has_long_press=bool(slot_cfg.get("long_press_enabled")),
+            obs_tally_label=self._obs_tally_for_action(action),
+        )
+        return (img, True)
+
+    def render_all(self, force_hw: bool = False) -> None:
+        with self._lock:
+            dev = self._device
+            hw_dirty = False
+            preview_updates: dict[str, str] = {}
+
+            for k in range(KEY_COUNT):
+                img, _configured = self._render_slot_image(k)
+                data_url = image_to_data_url(img)
+                if self._previews.get(k) != data_url:
+                    self._previews[k] = data_url
+                    preview_updates[str(k)] = data_url
+
+                if dev is not None and dev.is_open and not self._asleep:
+                    try:
+                        if dev.set_key_image(k, img, flush=False, force=force_hw):
+                            hw_dirty = True
+                    except Exception as exc:
+                        self._handle_device_error(exc)
+                        dev = None
+
+            if hw_dirty and dev is not None and dev.is_open and not self._asleep:
+                try:
+                    dev.flush()
+                except Exception as exc:
+                    self._handle_device_error(exc)
+
+        if preview_updates:
+            self._broadcast("previews", preview_updates)
+
+    def render_slot(self, slot_key: int, force_hw: bool = False) -> None:
+        with self._lock:
+            img, _ = self._render_slot_image(slot_key)
+            data_url = image_to_data_url(img)
+            self._previews[slot_key] = data_url
+
+            dev = self._device
+            if dev is not None and dev.is_open and not self._asleep:
+                try:
+                    dev.set_key_image(slot_key, img, flush=True, force=force_hw)
+                except Exception as exc:
+                    self._handle_device_error(exc)
+
+        self._broadcast("previews", {str(slot_key): data_url})
+
+    def _render_screensaver_to_hw(self) -> bool:
+        ss_path = self._wallpaper_path("screensaver")
+        dev = self._device
+        if ss_path is None or dev is None or not dev.is_open:
+            return False
+        try:
+            for k in range(KEY_COUNT):
+                size = 82 if k in SIDE_SLOTS else 95
+                tile = get_wallpaper_slice(ss_path, k, size)
+                if tile is not None:
+                    dev.set_key_image(k, tile, flush=False, force=True)
+            dev.flush()
+            dev.set_brightness(25)
+            return True
+        except Exception as exc:
+            self._handle_device_error(exc)
+            return False
+
+    def update_slot_text_live(self, slot_key: int, title: str, subtitle: str = "") -> None:
+        with self._lock:
+            slots = self.get_active_slots_dict()
+            slot = slots.get(str(slot_key))
+            if slot:
+                slot["style"]["title"] = str(title)
+                if subtitle is not None:
+                    slot["style"]["subtitle"] = str(subtitle)
+        self.render_slot(slot_key, force_hw=True)
+        self._broadcast("state", self.get_full_state())
+
+    def update_slot_style_live(self, slot_key: int, **kwargs: Any) -> None:
+        with self._lock:
+            slots = self.get_active_slots_dict()
+            slot = slots.get(str(slot_key))
+            if slot:
+                for k, v in kwargs.items():
+                    if v is not None:
+                        slot["style"][k] = v
+        self.render_slot(slot_key, force_hw=True)
+        self._broadcast("state", self.get_full_state())
+
+    def push_toast(self, message: str, tone: str = "accent") -> None:
+        self._broadcast("toast", {"title": str(message), "tone": tone})
+
+    # --- Deck Controls ---
+    def set_brightness(self, percent: int) -> int:
+        val = max(0, min(100, int(percent)))
+        with self._lock:
+            self.config["brightness"] = val
+            self._save_config_unlocked(self.config)
+            dev = self._device
+            if dev is not None and dev.is_open:
+                try:
+                    if self._asleep:
+                        dev.wake()
+                        self._asleep = False
+                    dev.set_brightness(val)
+                except Exception as exc:
+                    self._handle_device_error(exc)
+        self._broadcast("device", self.device_status())
+        return val
+
+    def toggle_sleep(self, sleep_state: Optional[bool] = None) -> bool:
+        with self._lock:
+            target = (not self._asleep) if sleep_state is None else bool(sleep_state)
+            self._asleep = target
+            dev = self._device
+            if dev is not None and dev.is_open:
+                try:
+                    if target:
+                        if not self._render_screensaver_to_hw():
+                            dev.sleep()
+                    else:
+                        dev.wake()
+                        dev.set_brightness(self.config.get("brightness", 80))
+                except Exception as exc:
+                    self._handle_device_error(exc)
+        if not target:
+            self.render_all(force_hw=True)
+        self._broadcast("device", self.device_status())
+        return self._asleep
+
+    def switch_profile(self, profile_id: str, manual: bool = True) -> None:
+        with self._lock:
+            if not any(p["id"] == profile_id for p in self.config["profiles"]):
+                return
+            if self.config["active_profile_id"] == profile_id:
+                return
+            self.config["active_profile_id"] = profile_id
+            self.folder_stack.clear()
+            if manual:
+                self._manual_profile_until = time.monotonic() + 8.0
+            self._save_config_unlocked(self.config)
+        self.render_all(force_hw=True)
+        self._broadcast("state", self.get_full_state())
+
+    def set_page(self, page_index: int) -> int:
+        with self._lock:
+            prof = self.get_active_profile()
+            n = len(prof["pages"])
+            idx = max(0, min(n - 1, int(page_index)))
+            self.page_indices[prof["id"]] = idx
+            self.folder_stack.clear()
+        self.render_all(force_hw=True)
+        self._broadcast("state", self.get_full_state())
+        return idx
+
+    def next_page(self) -> int:
+        with self._lock:
+            prof = self.get_active_profile()
+            idx = (self.get_active_page_index() + 1) % len(prof["pages"])
+            self.page_indices[prof["id"]] = idx
+            self.folder_stack.clear()
+        self.render_all(force_hw=True)
+        self._broadcast("state", self.get_full_state())
+        return idx
+
+    def prev_page(self) -> int:
+        with self._lock:
+            prof = self.get_active_profile()
+            idx = (self.get_active_page_index() - 1) % len(prof["pages"])
+            self.page_indices[prof["id"]] = idx
+            self.folder_stack.clear()
+        self.render_all(force_hw=True)
+        self._broadcast("state", self.get_full_state())
+        return idx
+
+    # --- CRUD Operations ---
+    def update_slot(self, slot_key: int, slot_data: Optional[dict[str, Any]]) -> None:
+        with self._lock:
+            slots = self.get_active_slots_dict()
+            if slot_data is None:
+                slots.pop(str(slot_key), None)
+            else:
+                # Preserve existing nested folder_slots if not sent explicitly
+                prev = slots.get(str(slot_key))
+                if prev and "folder_slots" in prev and not slot_data.get("folder_slots"):
+                    slot_data["folder_slots"] = prev["folder_slots"]
+                slots[str(slot_key)] = slot_data
+                act = slot_data.get("action") or {}
+                if act.get("type") == "widget" and (act.get("params") or {}).get("kind") == "countdown":
+                    self.widgets.sync_countdown_duration(
+                        self.slot_uid(slot_key),
+                        int((act.get("params") or {}).get("duration_sec") or 300),
+                    )
+            self._save_config_unlocked(self.config)
+        self.render_slot(slot_key, force_hw=True)
+        self._broadcast("state", self.get_full_state())
+
+    def swap_slots(self, src_key: int, dst_key: int, copy_mode: bool = False) -> None:
+        if src_key == dst_key:
+            return
+        with self._lock:
+            slots = self.get_active_slots_dict()
+            src_val = copy.deepcopy(slots.get(str(src_key)))
+            dst_val = copy.deepcopy(slots.get(str(dst_key)))
+            if copy_mode:
+                if src_val is not None:
+                    slots[str(dst_key)] = src_val
+                else:
+                    slots.pop(str(dst_key), None)
+            else:
+                if src_val is not None:
+                    slots[str(dst_key)] = src_val
+                else:
+                    slots.pop(str(dst_key), None)
+                if dst_val is not None:
+                    slots[str(src_key)] = dst_val
+                else:
+                    slots.pop(str(src_key), None)
+            self._save_config_unlocked(self.config)
+        self.render_slot(src_key, force_hw=True)
+        self.render_slot(dst_key, force_hw=True)
+        self._broadcast("state", self.get_full_state())
+
+    def create_profile(self, name: str, app_match: str = "") -> dict[str, Any]:
+        with self._lock:
+            prof = {
+                "id": new_id("prof"),
+                "name": name.strip() or "New Profile",
+                "app_match": app_match.strip().lower(),
+                "pages": [{"id": new_id("page"), "name": "Page 1", "slots": {}}],
+            }
+            self.config["profiles"].append(prof)
+            self.config["active_profile_id"] = prof["id"]
+            self.page_indices[prof["id"]] = 0
+            self.folder_stack.clear()
+            self._save_config_unlocked(self.config)
+        self.render_all(force_hw=True)
+        self._broadcast("state", self.get_full_state())
+        return prof
+
+    def create_profile_from_template(self, template_id: str) -> dict[str, Any]:
+        with self._lock:
+            prof = build_template_profile(template_id)
+            self.config["profiles"].append(prof)
+            self.config["active_profile_id"] = prof["id"]
+            self.page_indices[prof["id"]] = 0
+            self.folder_stack.clear()
+            self._save_config_unlocked(self.config)
+        self.render_all(force_hw=True)
+        self._broadcast("state", self.get_full_state())
+        return prof
+
+    def add_generated_profile(self, prof: dict[str, Any]) -> dict[str, Any]:
+        with self._lock:
+            self.config["profiles"].append(prof)
+            self.config["active_profile_id"] = prof["id"]
+            self.page_indices[prof["id"]] = 0
+            self.folder_stack.clear()
+            self._save_config_unlocked(self.config)
+        self.render_all(force_hw=True)
+        self._broadcast("state", self.get_full_state())
+        return prof
+
+    def apply_style_patches(self, patches: dict[str, dict[str, Any]]) -> int:
+        updated = 0
+        with self._lock:
+            slots = self.get_active_slots_dict()
+            for k, st_patch in patches.items():
+                if k in slots and isinstance(slots[k].get("style"), dict):
+                    slots[k]["style"].update(st_patch)
+                    updated += 1
+            self._save_config_unlocked(self.config)
+        self.render_all(force_hw=True)
+        self._broadcast("state", self.get_full_state())
+        return updated
+
+    def update_profile(self, profile_id: str, name: Optional[str] = None, app_match: Optional[str] = None) -> None:
+        with self._lock:
+            for p in self.config["profiles"]:
+                if p["id"] == profile_id:
+                    if name is not None:
+                        p["name"] = name.strip() or p["name"]
+                    if app_match is not None:
+                        p["app_match"] = app_match.strip().lower()
+                    break
+            self._save_config_unlocked(self.config)
+        self._broadcast("state", self.get_full_state())
+
+    def delete_profile(self, profile_id: str) -> None:
+        with self._lock:
+            if len(self.config["profiles"]) <= 1:
+                return
+            self.config["profiles"] = [p for p in self.config["profiles"] if p["id"] != profile_id]
+            if self.config["active_profile_id"] == profile_id:
+                self.config["active_profile_id"] = self.config["profiles"][0]["id"]
+                self.folder_stack.clear()
+            self._save_config_unlocked(self.config)
+        self.render_all(force_hw=True)
+        self._broadcast("state", self.get_full_state())
+
+    def add_page(self, name: str = "") -> dict[str, Any]:
+        with self._lock:
+            prof = self.get_active_profile()
+            pg = {"id": new_id("page"), "name": name.strip() or f"Page {len(prof['pages']) + 1}", "slots": {}}
+            prof["pages"].append(pg)
+            self.page_indices[prof["id"]] = len(prof["pages"]) - 1
+            self.folder_stack.clear()
+            self._save_config_unlocked(self.config)
+        self.render_all(force_hw=True)
+        self._broadcast("state", self.get_full_state())
+        return pg
+
+    def rename_page(self, page_index: int, name: str) -> None:
+        with self._lock:
+            prof = self.get_active_profile()
+            if 0 <= page_index < len(prof["pages"]):
+                prof["pages"][page_index]["name"] = name.strip() or f"Page {page_index + 1}"
+                self._save_config_unlocked(self.config)
+        self._broadcast("state", self.get_full_state())
+
+    def delete_page(self, page_index: int) -> None:
+        with self._lock:
+            prof = self.get_active_profile()
+            if len(prof["pages"]) <= 1 or not (0 <= page_index < len(prof["pages"])):
+                return
+            prof["pages"].pop(page_index)
+            self.page_indices[prof["id"]] = min(self.get_active_page_index(), len(prof["pages"]) - 1)
+            self.folder_stack.clear()
+            self._save_config_unlocked(self.config)
+        self.render_all(force_hw=True)
+        self._broadcast("state", self.get_full_state())
+
+    def update_settings(
+        self,
+        auto_switch: Optional[bool] = None,
+        sleep_timeout_min: Optional[int] = None,
+        obs: Optional[dict[str, Any]] = None,
+        llm: Optional[dict[str, Any]] = None,
+        wallpaper: Optional[str] = None,
+        screensaver: Optional[str] = None,
+        start_with_windows: Optional[bool] = None,
+        lan_access: Optional[bool] = None,
+    ) -> None:
+        wallpaper_changed = False
+        with self._lock:
+            if auto_switch is not None:
+                self.config["auto_switch"] = bool(auto_switch)
+            if sleep_timeout_min is not None:
+                self.config["sleep_timeout_min"] = max(0, int(sleep_timeout_min))
+            if lan_access is not None:
+                self.config["lan_access"] = bool(lan_access)
+            if isinstance(obs, dict):
+                cur_obs = self.config.setdefault("obs", {"host": "127.0.0.1", "port": 4455, "password": "", "tally_enabled": False})
+                if "host" in obs:
+                    cur_obs["host"] = str(obs["host"] or "127.0.0.1").strip()
+                if "port" in obs:
+                    cur_obs["port"] = max(1, min(65535, int(obs["port"] or 4455)))
+                if "password" in obs:
+                    cur_obs["password"] = str(obs["password"] or "")
+                if "tally_enabled" in obs:
+                    cur_obs["tally_enabled"] = bool(obs["tally_enabled"])
+            if isinstance(llm, dict):
+                cur_llm = self.config.setdefault(
+                    "llm",
+                    {
+                        "base_url": "https://api.openai.com/v1",
+                        "api_key": "",
+                        "model": "gpt-4o-mini",
+                        "vision_model": "",
+                        "temperature": 0.3,
+                        "max_tokens": 1024,
+                        "system_prompt": "",
+                    },
+                )
+                for field in ("base_url", "api_key", "model", "vision_model", "system_prompt"):
+                    if field in llm:
+                        cur_llm[field] = str(llm[field] or "").strip() if field != "system_prompt" else str(llm[field] or "")
+                if "temperature" in llm:
+                    cur_llm["temperature"] = max(0.0, min(2.0, float(llm["temperature"])))
+                if "max_tokens" in llm:
+                    cur_llm["max_tokens"] = max(32, min(131072, int(llm["max_tokens"] or 1024)))
+            if wallpaper is not None:
+                self.config["wallpaper"] = str(wallpaper)
+                wallpaper_changed = True
+            if screensaver is not None:
+                self.config["screensaver"] = str(screensaver)
+            if start_with_windows is not None:
+                set_start_with_windows(bool(start_with_windows), self.project_root)
+            self._save_config_unlocked(self.config)
+        if wallpaper_changed:
+            self.render_all(force_hw=True)
+        self._broadcast("state", self.get_full_state())
+
+    def import_config(self, raw: dict[str, Any]) -> None:
+        with self._lock:
+            self.config = ensure_valid_config(raw)
+            self.page_indices.clear()
+            self.folder_stack.clear()
+            self._save_config_unlocked(self.config)
+        self.set_brightness(self.config.get("brightness", 80))
+        self.render_all(force_hw=True)
+        self._broadcast("state", self.get_full_state())
+
+    # --- Triggering Actions ---
+    def trigger_slot(self, slot_key: int, source: str = "deck", is_long: bool = False) -> None:
+        self._last_activity = time.monotonic()
+        if self._asleep:
+            self.toggle_sleep(False)
+            self.add_log("info", "Woke deck from sleep")
+            return
+
+        with self._lock:
+            slots = self.get_active_slots_dict()
+            slot_str = str(slot_key)
+            slot_cfg = copy.deepcopy(slots.get(slot_str))
+            if not slot_cfg:
+                return
+
+            toggled = False
+            if is_long and slot_cfg.get("long_press_enabled") and (slot_cfg.get("action_long") or {}).get("type", "none") != "none":
+                action_to_run = slot_cfg["action_long"]
+            else:
+                action_to_run = slot_cfg.get("action") or {}
+                if not is_long and slot_cfg.get("toggle_enabled"):
+                    uid = self.slot_uid(slot_key)
+                    toggled = not self.toggle_states.get(uid, False)
+                    self.toggle_states[uid] = toggled
+                    alt = slot_cfg.get("action_on") or {}
+                    if toggled and alt.get("type") and alt.get("type") != "none":
+                        action_to_run = alt
+
+        self.render_slot(slot_key)
+
+        def worker() -> None:
+            try:
+                res = execute_action(
+                    action_to_run,
+                    engine=self,
+                    slot_key=slot_key,
+                    toggled=toggled,
+                    is_long=is_long,
+                    log_fn=self.add_log,
+                )
+                label = (slot_cfg.get("style") or {}).get("title") or f"Slot {slot_key}"
+                tag = f"{source}:long" if is_long else source
+                self.add_log("ok", f"[{tag}] {label}: {res}")
+            except Exception as exc:
+                self.add_log("error", f"[{source}] Slot {slot_key} error: {exc}")
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    # --- Hardware Background Loops ---
+    def _handle_device_error(self, exc: Exception) -> None:
+        self._last_error = str(exc)
+        dev = self._device
+        self._device = None
+        if dev is not None:
+            try:
+                dev.close()
+            except Exception:
+                pass
+        self.add_log("warn", f"Hardware disconnected: {exc}")
+        self._broadcast("device", self.device_status())
+
+    def _try_connect(self) -> bool:
+        devices = find_devices()
+        if not devices:
+            return False
+        pref = str(self.config.get("preferred_device_serial") or "").strip()
+        chosen = next((d for d in devices if d.serial == pref), devices[0]) if pref else devices[0]
+        dev = AKP153Device(chosen)
+        try:
+            dev.open()
+            dev.clear_all()
+            dev.set_brightness(self.config.get("brightness", 80))
+            self._device = dev
+            self._last_error = ""
+            self._asleep = False
+            self.add_log("ok", f"Connected to {dev.info.name} (SN: {dev.info.serial})")
+            self.render_all(force_hw=True)
+            self._broadcast("device", self.device_status())
+            return True
+        except Exception as exc:
+            self._last_error = str(exc)
+            try:
+                dev.close()
+            except Exception:
+                pass
+            return False
+
+    def _handle_physical_key(self, key: int, is_pressed: bool) -> None:
+        if is_pressed:
+            self.pressed_keys.add(key)
+            self._broadcast("key_event", {"key": key, "pressed": True})
+            self.render_slot(key)
+
+            with self._lock:
+                slot_cfg = self.get_active_slots_dict().get(str(key))
+
+            if not slot_cfg:
+                if self._asleep:
+                    self.trigger_slot(key, source="deck")
+                return
+
+            act = slot_cfg.get("action") or {}
+            # Push-to-Talk / Hold Hotkey
+            if act.get("type") == "hotkey" and (act.get("params") or {}).get("hold"):
+                try:
+                    vks = send_hotkey_down(str((act.get("params") or {}).get("keys") or ""))
+                    self._held_vks[key] = vks
+                    self.add_log("info", f"[hold] Held {act['params'].get('keys')}")
+                except Exception as exc:
+                    self.add_log("error", f"[hold] {exc}")
+                return
+
+            # Long-Press detection (explicit or interactive timer/counter widgets on v3 release-capable devices)
+            wkind = (act.get("params") or {}).get("kind") if act.get("type") == "widget" else None
+            supports_release = self._device is not None and self._device.info.protocol_version > 2
+            needs_long = supports_release and (
+                bool(slot_cfg.get("long_press_enabled")) or wkind in ("stopwatch", "countdown", "note")
+            )
+            if needs_long and not self._asleep:
+                ms = max(250, min(3000, int(slot_cfg.get("long_press_ms") or 500)))
+                self._long_fired.discard(key)
+                old_t = self._long_timers.pop(key, None)
+                if old_t:
+                    old_t.cancel()
+
+                def _on_long(k: int = key) -> None:
+                    self._long_timers.pop(k, None)
+                    if k in self.pressed_keys:
+                        self._long_fired.add(k)
+                        self.trigger_slot(k, source="deck", is_long=True)
+
+                t = threading.Timer(ms / 1000.0, _on_long)
+                t.daemon = True
+                self._long_timers[key] = t
+                t.start()
+            else:
+                self.trigger_slot(key, source="deck", is_long=False)
+        else:
+            self.pressed_keys.discard(key)
+            self._broadcast("key_event", {"key": key, "pressed": False})
+            self.render_slot(key)
+
+            # Release Push-to-Talk held hotkey if active
+            vks = self._held_vks.pop(key, None)
+            if vks:
+                try:
+                    send_hotkey_up(vks)
+                except Exception:
+                    pass
+                return
+
+            # If a long-press timer was still pending, cancel it and fire short press
+            pending = self._long_timers.pop(key, None)
+            if pending is not None:
+                pending.cancel()
+                if key not in self._long_fired:
+                    self.trigger_slot(key, source="deck", is_long=False)
+            self._long_fired.discard(key)
+
+    def _hid_loop(self) -> None:
+        while not self._stop_event.is_set():
+            dev = self._device
+            if dev is None or not dev.is_open:
+                if not self._try_connect():
+                    self._stop_event.wait(2.0)
+                continue
+            try:
+                ev = dev.read_event(timeout_ms=100)
+                if ev is None:
+                    continue
+                key, is_pressed = ev
+                self._handle_physical_key(key, is_pressed)
+            except Exception as exc:
+                self._handle_device_error(exc)
+                self._stop_event.wait(1.0)
+
+    def _ticker_loop(self) -> None:
+        psutil.cpu_percent(interval=None)
+        while not self._stop_event.is_set():
+            self._stop_event.wait(1.0)
+            if self._stop_event.is_set():
+                break
+
+            try:
+                self.widgets.sample_telemetry()
+            except Exception:
+                pass
+
+            with self._lock:
+                slots = self.get_active_slots_dict()
+                widget_keys = [
+                    int(k)
+                    for k, v in slots.items()
+                    if (v.get("action") or {}).get("type") == "widget"
+                ]
+            for wk in widget_keys:
+                self.render_slot(wk)
+
+            if self.config.get("auto_switch") and time.monotonic() >= self._manual_profile_until:
+                fg = get_foreground_process_name()
+                if fg:
+                    matched_id = None
+                    with self._lock:
+                        for p in self.config["profiles"]:
+                            rule = (p.get("app_match") or "").strip().lower()
+                            if rule and (fg == rule or rule in fg):
+                                matched_id = p["id"]
+                                break
+                        cur_id = self.config["active_profile_id"]
+                    if matched_id and matched_id != cur_id:
+                        self.add_log("info", f"Auto-switched profile for {fg}")
+                        self.switch_profile(matched_id, manual=False)
+
+            timeout_min = int(self.config.get("sleep_timeout_min") or 0)
+            if timeout_min > 0 and not self._asleep:
+                if time.monotonic() - self._last_activity >= timeout_min * 60:
+                    self.toggle_sleep(True)
+                    self.add_log("info", f"Auto-slept deck after {timeout_min} min idle")
+
+    def _anim_loop(self) -> None:
+        """Lightweight 4 FPS loop ONLY active when GIF icons or audio_meter widgets are visible."""
+        while not self._stop_event.is_set():
+            self._stop_event.wait(0.24)
+            if self._stop_event.is_set() or self._asleep:
+                continue
+            self._anim_frame += 1
+            anim_keys: list[int] = []
+            with self._lock:
+                slots = self.get_active_slots_dict()
+                for k_str, v in slots.items():
+                    act = v.get("action") or {}
+                    if act.get("type") == "widget" and (act.get("params") or {}).get("kind") == "audio_meter":
+                        anim_keys.append(int(k_str))
+                        continue
+                    uid = self.slot_uid(int(k_str))
+                    toggled = bool(v.get("toggle_enabled")) and self.toggle_states.get(uid, False)
+                    st = (v.get("style_on") if toggled else v.get("style")) or {}
+                    img_ref = st.get("image") or ""
+                    if img_ref and is_animated_image(img_ref, self.icons_dir, self.icon_packs):
+                        anim_keys.append(int(k_str))
+            for ak in anim_keys:
+                self.render_slot(ak)
+
+    def start(self) -> None:
+        self._stop_event.clear()
+        self.render_all(force_hw=False)
+        t_hid = threading.Thread(target=self._hid_loop, name="akp153-hid", daemon=True)
+        t_tick = threading.Thread(target=self._ticker_loop, name="akp153-tick", daemon=True)
+        t_anim = threading.Thread(target=self._anim_loop, name="akp153-anim", daemon=True)
+        t_hid.start()
+        t_tick.start()
+        t_anim.start()
+        self.obs_tally.start()
+        self._threads = [t_hid, t_tick, t_anim]
+
+    def stop(self) -> None:
+        self._stop_event.set()
+        self.obs_tally.stop()
+        for t in list(self._long_timers.values()):
+            t.cancel()
+        self._long_timers.clear()
+        dev = self._device
+        self._device = None
+        if dev is not None:
+            try:
+                dev.close()
+            except Exception:
+                pass

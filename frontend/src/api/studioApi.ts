@@ -1,0 +1,173 @@
+import type {
+  AudioDevice,
+  AudioSession,
+  CompanionNetworkInfo,
+  LlmConfig,
+  LlmTestResult,
+  ObsConfig,
+  ObsInfo,
+  SlotConfig,
+  StudioConfig,
+  StudioState,
+} from '../types/studio';
+
+export function getCompanionToken(): string {
+  if (typeof window === 'undefined') return '';
+  const fromUrl = new URLSearchParams(window.location.search).get('token');
+  if (fromUrl) {
+    try {
+      window.sessionStorage.setItem('akp153_companion_token', fromUrl);
+    } catch {
+      // Ignore storage failures in private browsing
+    }
+    return fromUrl;
+  }
+  try {
+    return window.sessionStorage.getItem('akp153_companion_token') || '';
+  } catch {
+    return '';
+  }
+}
+
+async function request<T>(url: string, method = 'GET', body?: unknown): Promise<T> {
+  const headers: Record<string, string> = {};
+  const token = getCompanionToken();
+  if (token) {
+    headers['X-Companion-Token'] = token;
+  }
+  const opts: RequestInit = { method, headers };
+  if (body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    opts.body = JSON.stringify(body);
+  }
+  const res = await fetch(url, opts);
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: res.statusText }));
+    throw new Error(err.error || res.statusText);
+  }
+  return res.json() as Promise<T>;
+}
+
+export const studioApi = {
+  getState: () => request<StudioState>('/api/state'),
+
+  putSlot: (key: number, slot: SlotConfig) =>
+    request<{ ok: boolean }>(`/api/slots/${key}`, 'PUT', slot),
+
+  deleteSlot: (key: number) =>
+    request<{ ok: boolean }>(`/api/slots/${key}`, 'DELETE'),
+
+  swapSlots: (src: number, dst: number, copy = false) =>
+    request<{ ok: boolean }>('/api/slots/swap', 'POST', { src, dst, copy }),
+
+  triggerSlot: (key: number, long = false) =>
+    request<{ ok: boolean }>(`/api/slots/${key}/trigger`, 'POST', { long }),
+
+  selectDevice: (serial: string) =>
+    request<{ ok: boolean }>('/api/device/select', 'POST', { serial }),
+
+  setBrightness: (value: number) =>
+    request<{ ok: boolean; brightness: number }>('/api/brightness', 'POST', { value }),
+
+  toggleSleep: (sleep?: boolean) =>
+    request<{ ok: boolean; asleep: boolean }>('/api/sleep', 'POST', sleep === undefined ? {} : { sleep }),
+
+  enterFolder: (key: number) =>
+    request<{ ok: boolean }>(`/api/folder/enter/${key}`, 'POST'),
+
+  exitFolder: () =>
+    request<{ ok: boolean }>('/api/folder/exit', 'POST'),
+
+  setFolderDepth: (depth: number) =>
+    request<{ ok: boolean }>(`/api/folder/depth/${depth}`, 'POST'),
+
+  createProfile: (name: string, app_match: string) =>
+    request<{ ok: boolean }>('/api/profiles', 'POST', { name, app_match }),
+
+  createProfileTemplate: (template_id: string) =>
+    request<{ ok: boolean }>('/api/profiles/template', 'POST', { template_id }),
+
+  updateProfile: (pid: string, patch: { name?: string; app_match?: string }) =>
+    request<{ ok: boolean }>(`/api/profiles/${pid}`, 'PATCH', patch),
+
+  deleteProfile: (pid: string) =>
+    request<{ ok: boolean }>(`/api/profiles/${pid}`, 'DELETE'),
+
+  activateProfile: (pid: string) =>
+    request<{ ok: boolean }>(`/api/profiles/${pid}/activate`, 'POST'),
+
+  addPage: (name = '') =>
+    request<{ ok: boolean }>('/api/pages', 'POST', { name }),
+
+  renamePage: (idx: number, name: string) =>
+    request<{ ok: boolean }>(`/api/pages/${idx}`, 'PATCH', { name }),
+
+  deletePage: (idx: number) =>
+    request<{ ok: boolean }>(`/api/pages/${idx}`, 'DELETE'),
+
+  activatePage: (idx: number) =>
+    request<{ ok: boolean }>(`/api/pages/${idx}/activate`, 'POST'),
+
+  updateSettings: (patch: {
+    auto_switch?: boolean;
+    sleep_timeout_min?: number;
+    obs?: Partial<ObsConfig>;
+    llm?: Partial<LlmConfig>;
+    wallpaper?: string;
+    screensaver?: string;
+    start_with_windows?: boolean;
+    lan_access?: boolean;
+  }) => request<{ ok: boolean }>('/api/settings', 'PATCH', patch),
+
+  uploadIcon: async (file: File) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    const res = await fetch('/api/icons/upload', { method: 'POST', body: fd });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Upload failed');
+    return data as { ok: boolean; filename: string; url: string };
+  },
+
+  importIconPack: async (file: File) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    const res = await fetch('/api/icon-packs/import', { method: 'POST', body: fd });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Import failed');
+    return data as { ok: boolean; pack: { id: string; name: string; count: number } };
+  },
+
+  getAudioDevices: () => request<{ devices: AudioDevice[] }>('/api/audio/devices'),
+
+  getAudioSessions: () => request<{ sessions: AudioSession[] }>('/api/audio/sessions'),
+
+  getCompanionInfo: () => request<CompanionNetworkInfo>('/api/network/companion'),
+
+  getObsInfo: (obs?: Partial<ObsConfig>) =>
+    request<ObsInfo>('/api/obs/info', 'POST', obs || {}),
+
+  testLlm: (llm?: Partial<LlmConfig>) =>
+    request<LlmTestResult>('/api/llm/test', 'POST', llm || {}),
+
+  generatePythonCode: (payload: {
+    instruction: string;
+    existing_code?: string;
+    mode?: 'action' | 'widget';
+    last_error?: string;
+  }) => request<{ ok: boolean; code: string }>('/api/llm/generate-code', 'POST', payload),
+
+  generateSlot: (description: string, key?: number) =>
+    request<{ ok: boolean; slot: SlotConfig }>('/api/llm/generate-slot', 'POST', { description, key }),
+
+  generateProfile: (description: string) =>
+    request<{ ok: boolean }>('/api/llm/generate-profile', 'POST', { description }),
+
+  autoStylePage: (palette?: string) =>
+    request<{ ok: boolean; updated: number }>('/api/llm/auto-style-page', 'POST', { palette: palette || '' }),
+
+  importConfig: (config: StudioConfig) =>
+    request<{ ok: boolean }>('/api/config/import', 'POST', config),
+
+  clearLogs: () =>
+    request<{ ok: boolean }>('/api/logs/clear', 'POST'),
+};

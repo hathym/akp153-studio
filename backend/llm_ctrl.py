@@ -1,0 +1,561 @@
+"""OpenAI-compatible LLM client, Screen Vision capture, and AI Deck/Script Generators.
+
+Works with OpenAI, local Ollama (http://localhost:11434/v1), LM Studio (http://localhost:1234/v1),
+OpenRouter, Groq, Gemini OpenAI-compatibility endpoint, or any custom /v1/chat/completions server.
+"""
+
+from __future__ import annotations
+
+import base64
+import ctypes
+import ctypes.wintypes as w
+import io
+import json
+import re
+import time
+from typing import Any
+
+import httpx
+from PIL import Image, ImageGrab
+
+from .models import ACTION_TYPES, default_style, make_slot, new_id
+from .renderer import BUILTIN_ICONS
+from .window_ctrl import clipboard_get, clipboard_set
+
+_user32 = ctypes.WinDLL("user32", use_last_error=True)
+_user32.GetForegroundWindow.restype = w.HWND
+_user32.GetWindowRect.argtypes = [w.HWND, ctypes.POINTER(w.RECT)]
+
+
+def _normalize_base_url(raw: str) -> str:
+    url = (raw or "https://api.openai.com/v1").strip().rstrip("/")
+    if not url:
+        return "https://api.openai.com/v1"
+    if not url.startswith(("http://", "https://")):
+        url = "https://" + url
+    return url
+
+
+def _auth_headers(llm_cfg: dict[str, Any]) -> dict[str, str]:
+    headers = {"Content-Type": "application/json"}
+    api_key = str(llm_cfg.get("api_key") or "").strip()
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    return headers
+
+
+def test_llm_connection(llm_cfg: dict[str, Any]) -> dict[str, Any]:
+    """Test OpenAI-compatible endpoint and fetch available model IDs."""
+    base = _normalize_base_url(str(llm_cfg.get("base_url") or ""))
+    headers = _auth_headers(llm_cfg)
+    try:
+        with httpx.Client(timeout=12.0) as client:
+            resp = client.get(f"{base}/models", headers=headers)
+            if resp.status_code == 200:
+                payload = resp.json()
+                raw_data = payload.get("data") if isinstance(payload, dict) else payload
+                models: list[str] = []
+                if isinstance(raw_data, list):
+                    for item in raw_data:
+                        if isinstance(item, dict) and item.get("id"):
+                            models.append(str(item["id"]))
+                        elif isinstance(item, str):
+                            models.append(item)
+                models = sorted(set(models))
+                return {"ok": True, "models": models, "count": len(models)}
+            # Some OpenAI-compat gateways return 404/405 on /models; test a tiny chat ping
+            model = str(llm_cfg.get("model") or "gpt-4o-mini").strip()
+            ping = client.post(
+                f"{base}/chat/completions",
+                headers=headers,
+                json={
+                    "model": model,
+                    "messages": [{"role": "user", "content": "Reply with OK"}],
+                    "max_tokens": 8,
+                },
+            )
+            if ping.status_code == 200:
+                return {"ok": True, "models": [model], "count": 1}
+            err_txt = ping.text[:220] or resp.text[:220]
+            return {"ok": False, "models": [], "error": f"HTTP {ping.status_code}: {err_txt}"}
+    except Exception as exc:
+        return {"ok": False, "models": [], "error": str(exc)}
+
+
+def _effective_max_tokens(llm_cfg: dict[str, Any], floor: int, cap: int = 16384) -> int:
+    """Honor user's configured max_tokens while ensuring reasoning models have enough headroom."""
+    try:
+        user_max = int(llm_cfg.get("max_tokens") or 1024)
+    except (TypeError, ValueError):
+        user_max = 1024
+    return min(max(user_max, floor), cap)
+
+
+def _strip_think_tags(text: str) -> str:
+    """Remove <think>...</think> reasoning blocks emitted inside content by local thinking models."""
+    cleaned = re.sub(r"<think>[\s\S]*?</think>", "", text, flags=re.IGNORECASE).strip()
+    if cleaned.lower().startswith("<think>"):
+        # Unclosed <think> block (truncated before final answer)
+        return ""
+    return cleaned
+
+
+def chat_completion(
+    llm_cfg: dict[str, Any],
+    messages: list[dict[str, Any]],
+    *,
+    model_override: str = "",
+    temperature: float | None = None,
+    max_tokens: int | None = None,
+    timeout: float = 60.0,
+) -> str:
+    """Call an OpenAI-compatible /chat/completions endpoint and return assistant text."""
+    base = _normalize_base_url(str(llm_cfg.get("base_url") or ""))
+    model = (model_override or str(llm_cfg.get("model") or "")).strip()
+    if not model:
+        raise ValueError("No LLM model configured (set Base URL & Model in Studio Settings)")
+
+    temp = float(llm_cfg.get("temperature", 0.3)) if temperature is None else float(temperature)
+    max_tok = int(llm_cfg.get("max_tokens", 1024)) if max_tokens is None else int(max_tokens)
+
+    body: dict[str, Any] = {
+        "model": model,
+        "messages": messages,
+        "temperature": temp,
+        "max_tokens": max_tok,
+    }
+    headers = _auth_headers(llm_cfg)
+
+    with httpx.Client(timeout=timeout) as client:
+        resp = client.post(f"{base}/chat/completions", headers=headers, json=body)
+        if resp.status_code >= 400:
+            try:
+                err_obj = resp.json()
+                err_msg = (err_obj.get("error") or {}).get("message") or resp.text[:260]
+            except Exception:
+                err_msg = resp.text[:260]
+            raise RuntimeError(f"LLM HTTP {resp.status_code}: {err_msg}")
+        try:
+            data = resp.json()
+        except Exception as exc:
+            raise RuntimeError(f"LLM returned non-JSON response: {resp.text[:200]}") from exc
+
+    if isinstance(data, dict) and data.get("error"):
+        err_val = data["error"]
+        err_msg = err_val.get("message") if isinstance(err_val, dict) else str(err_val)
+        raise RuntimeError(f"LLM provider error: {err_msg}")
+
+    choices = data.get("choices") or []
+    if not choices:
+        raise RuntimeError("LLM returned no choices")
+    choice0 = choices[0]
+    finish_reason = str(choice0.get("finish_reason") or "").lower()
+    msg = choice0.get("message") or {}
+    content = msg.get("content")
+    if isinstance(content, list):
+        parts = [p.get("text", "") for p in content if isinstance(p, dict)]
+        content = "".join(parts)
+    text = _strip_think_tags(str(content or "").strip())
+
+    if not text:
+        has_reasoning = bool(msg.get("reasoning") or msg.get("reasoning_content"))
+        if finish_reason == "length" or has_reasoning:
+            raise RuntimeError(
+                f"Model '{model}' exhausted max_tokens ({max_tok}) while reasoning before producing output. "
+                "Increase Max Tokens in Settings or choose a faster non-reasoning model."
+            )
+        raise RuntimeError(f"Model '{model}' returned an empty response (finish_reason={finish_reason or 'unknown'})")
+    return text
+
+
+def ask_ai_simple(
+    llm_cfg: dict[str, Any],
+    prompt: str,
+    *,
+    system: str = "",
+    model: str = "",
+) -> str:
+    """Simple helper exposed to user Python scripts (`ask_ai(prompt)`)."""
+    msgs: list[dict[str, Any]] = []
+    sys_prompt = system or str(llm_cfg.get("system_prompt") or "").strip()
+    if sys_prompt:
+        msgs.append({"role": "system", "content": sys_prompt})
+    msgs.append({"role": "user", "content": str(prompt)})
+    return chat_completion(llm_cfg, msgs, model_override=model)
+
+
+def capture_screen_data_url(mode: str = "screen_window") -> str:
+    """Capture active window or full screen as a resized JPEG data URL for Vision LLMs."""
+    bbox = None
+    if mode == "screen_window":
+        hwnd = _user32.GetForegroundWindow()
+        if hwnd:
+            rect = w.RECT()
+            if _user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+                if rect.right - rect.left > 40 and rect.bottom - rect.top > 40:
+                    bbox = (rect.left, rect.top, rect.right, rect.bottom)
+    img = ImageGrab.grab(bbox=bbox, all_screens=(bbox is None))
+    # Cap resolution to 1280px max dimension for fast, token-efficient vision requests
+    max_dim = 1280
+    if max(img.size) > max_dim:
+        img.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
+    buf = io.BytesIO()
+    img.convert("RGB").save(buf, format="JPEG", quality=82)
+    b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+    return f"data:image/jpeg;base64,{b64}"
+
+
+def _extract_json_block(text: str) -> Any:
+    cleaned = _strip_think_tags(text).strip()
+    if not cleaned:
+        raise ValueError("LLM returned empty content instead of JSON")
+    fence = re.search(r"```(?:json)?\s*([\s\S]*?)```", cleaned, re.IGNORECASE)
+    if fence:
+        cleaned = fence.group(1).strip()
+    start_obj = cleaned.find("{")
+    start_arr = cleaned.find("[")
+    starts = [s for s in (start_obj, start_arr) if s != -1]
+    if starts:
+        cleaned = cleaned[min(starts):]
+    try:
+        obj, _ = json.JSONDecoder().raw_decode(cleaned)
+        return obj
+    except json.JSONDecodeError as exc:
+        preview = cleaned[:140].replace("\n", " ")
+        raise ValueError(
+            f"LLM returned invalid or truncated JSON ({exc.msg}). Preview: {preview!r}"
+        ) from exc
+
+
+def _strip_code_fences(text: str) -> str:
+    cleaned = text.strip()
+    fence = re.search(r"```(?:python|py)?\s*([\s\S]*?)```", cleaned, re.IGNORECASE)
+    if fence:
+        return fence.group(1).strip()
+    return cleaned
+
+
+def run_ai_prompt_action(
+    llm_cfg: dict[str, Any],
+    params: dict[str, Any],
+    *,
+    send_hotkey_fn,
+    type_text_fn,
+    engine: Any,
+    slot_key: int,
+) -> str:
+    """Execute a 1-tap physical AI key (Selection / Clipboard / Screen Vision -> Paste / Clipboard / Type / Console)."""
+    prompt = str(params.get("prompt") or "").strip()
+    if not prompt:
+        raise ValueError("AI Prompt is empty")
+
+    input_mode = str(params.get("input_mode") or "selection").strip().lower()
+    output_mode = str(params.get("output_mode") or "replace_paste").strip().lower()
+    model_override = str(params.get("model") or "").strip()
+
+    # 1. Gather input
+    user_content: Any = prompt
+    if input_mode == "selection":
+        send_hotkey_fn("Ctrl+C")
+        time.sleep(0.14)
+        clip = clipboard_get()
+        if not clip.strip():
+            raise RuntimeError("No selected text captured (clipboard was empty)")
+        user_content = f"{prompt}\n\n---\n{clip}"
+    elif input_mode == "clipboard":
+        clip = clipboard_get()
+        if not clip.strip():
+            raise RuntimeError("Clipboard is empty")
+        user_content = f"{prompt}\n\n---\n{clip}"
+    elif input_mode in ("screen_window", "screen_full"):
+        img_url = capture_screen_data_url(input_mode)
+        if not model_override:
+            model_override = str(llm_cfg.get("vision_model") or "").strip()
+        user_content = [
+            {"type": "text", "text": prompt},
+            {"type": "image_url", "image_url": {"url": img_url}},
+        ]
+
+    # 2. Show brief live "Thinking..." status on the physical key
+    orig_sub: str | None = None
+    with engine._lock:
+        slot = engine.get_active_slots_dict().get(str(slot_key))
+        if slot and isinstance(slot.get("style"), dict):
+            orig_sub = slot["style"].get("subtitle", "")
+            slot["style"]["subtitle"] = "Thinking…"
+    engine.render_slot(slot_key)
+
+    try:
+        sys_default = (
+            "You are integrated into AKP153 Studio macro deck. "
+            "For text transformations (grammar, translation, refactor, summary), return ONLY the transformed output without extra preamble or markdown fences unless requested."
+        )
+        custom_sys = str(llm_cfg.get("system_prompt") or "").strip()
+        messages = [
+            {"role": "system", "content": custom_sys or sys_default},
+            {"role": "user", "content": user_content},
+        ]
+        result = chat_completion(llm_cfg, messages, model_override=model_override)
+    finally:
+        if orig_sub is not None:
+            with engine._lock:
+                slot = engine.get_active_slots_dict().get(str(slot_key))
+                if slot and isinstance(slot.get("style"), dict):
+                    slot["style"]["subtitle"] = orig_sub
+            engine.render_slot(slot_key)
+
+    if not result:
+        return "LLM returned empty response"
+
+    # 3. Deliver output
+    if output_mode == "replace_paste":
+        clipboard_set(result)
+        time.sleep(0.06)
+        send_hotkey_fn("Ctrl+V")
+        engine.push_toast("AI pasted transformed text")
+        return f"Pasted: {result[:140]}"
+    if output_mode == "clipboard":
+        clipboard_set(result)
+        engine.push_toast("AI result copied to clipboard")
+        return f"Copied: {result[:180]}"
+    if output_mode == "type":
+        type_text_fn(result)
+        return f"Typed: {result[:140]}"
+    # console mode
+    engine.push_toast(result[:90])
+    return result[:500]
+
+
+def generate_python_code(
+    llm_cfg: dict[str, Any],
+    instruction: str,
+    *,
+    existing_code: str = "",
+    mode: str = "action",
+    last_error: str = "",
+) -> str:
+    """AI Python Copilot for inline scripts and scheduled Python Live Widgets."""
+    if mode == "widget":
+        sys_msg = (
+            "You write short, clean Python 3.13 live widget scripts for AKP153 Studio (Windows LCD macro deck). "
+            "Available globals: httpx, psutil, datetime, json, math, clipboard_get. "
+            "Set variables: value (short string <=8 chars), subtitle (<=11 chars), optional pct (float 0..100 for gauge bar), optional accent ('#hex'). "
+            "Return ONLY raw Python code without markdown fences or explanations."
+        )
+    else:
+        sys_msg = (
+            "You write concise, safe Python 3.13 scripts for AKP153 Studio (Windows LCD macro deck). "
+            "Built-in globals already injected: slot, toggled, httpx, psutil, set_tile_text(title, sub), "
+            "set_tile_color(bg, accent=None, bg2=None, fg=None), set_tile_icon(icon), set_tile_emoji(emoji), "
+            "set_brightness(0..100), switch_profile(id), goto_page(idx), enter_folder(k), exit_folder(), "
+            "clipboard_get(), clipboard_set(text), toast(msg), ask_ai(prompt). "
+            "Use print() to log output to the Live Activity Console. "
+            "Return ONLY raw Python code without markdown fences or explanations."
+        )
+
+    parts = [f"Request: {instruction.strip()}"]
+    if existing_code.strip():
+        parts.append(f"Current code:\n{existing_code}")
+    if last_error.strip():
+        parts.append(f"Recent error/output to fix:\n{last_error}")
+
+    raw = chat_completion(
+        llm_cfg,
+        [{"role": "system", "content": sys_msg}, {"role": "user", "content": "\n\n".join(parts)}],
+        temperature=0.2,
+        max_tokens=_effective_max_tokens(llm_cfg, floor=3072),
+        timeout=90.0,
+    )
+    return _strip_code_fences(raw)
+
+
+def generate_slot_from_prompt(llm_cfg: dict[str, Any], description: str) -> dict[str, Any]:
+    """Generate a single complete AKP153 SlotConfig from a natural language description."""
+    action_ids = [a["id"] for a in ACTION_TYPES]
+    sys_msg = f"""You design single macro-deck keys for AKP153 Studio (Windows 95x95 LCD keys).
+Return ONLY a valid JSON object matching this schema (no markdown, no explanation):
+{{
+  "action": {{"type": "<one of {action_ids}>", "params": {{...}}}},
+  "style": {{
+    "title": "<short <=10 chars>",
+    "subtitle": "<short <=10 chars or empty>",
+    "icon": "<one of {BUILTIN_ICONS}>",
+    "emoji": "<optional single emoji or empty string>",
+    "bg": "#131926",
+    "bg2": "#0d111b",
+    "accent": "#FF784F",
+    "fg": "#FAF9F6",
+    "border": true
+  }},
+  "toggle_enabled": false
+}}
+Action param hints:
+- python: {{"mode":"inline","code":"..."}}
+- shell: {{"shell":"powershell","command":"...","detached":false}}
+- hotkey: {{"keys":"Ctrl+Shift+S","hold":false}}
+- text: {{"text":"..."}}
+- open_app: {{"target":"calc.exe","args":""}}
+- open_url: {{"url":"https://..."}}
+- system: {{"command":"lock_screen|sleep_pc|show_desktop|screenshot|task_manager|close_active_app|switch_display|dnd_notifications|screen_bright_up|screen_bright_down"}}
+- window: {{"command":"always_on_top|next_monitor|snap_left|snap_right|snap_center|maximize|minimize"}}
+- media: {{"command":"play_pause|prev|next|stop|vol_up|vol_down|vol_mute"}}
+- app_volume: {{"process":"spotify.exe","mode":"mute|up|down|set","step":10,"value":50}}
+- audio_device: {{"mode":"cycle|mic_mute"}}
+- obs: {{"command":"toggle_record|toggle_stream|toggle_vcam|set_scene|toggle_mute|toggle_studio_mode|trigger_transition|screenshot","scene":"","input":""}}
+- ai_prompt: {{"prompt":"...","input_mode":"selection|clipboard|screen_window|screen_full|static","output_mode":"replace_paste|clipboard|type|console"}}
+- widget: {{"kind":"clock|calendar|weather|world_clock|stopwatch|countdown|now_playing|python_widget|page_indicator|cpu|ram|gpu|disk|battery|net_down|net_up|note|audio_meter", ...}}
+"""
+    raw = chat_completion(
+        llm_cfg,
+        [{"role": "system", "content": sys_msg}, {"role": "user", "content": description.strip()}],
+        temperature=0.3,
+        max_tokens=_effective_max_tokens(llm_cfg, floor=2560),
+        timeout=90.0,
+    )
+    obj = _extract_json_block(raw)
+    if not isinstance(obj, dict):
+        raise ValueError("LLM did not return a slot JSON object")
+    act = obj.get("action") or {"type": "none", "params": {}}
+    st = obj.get("style") or {}
+    slot = make_slot(
+        str(act.get("type") or "none"),
+        act.get("params") if isinstance(act.get("params"), dict) else {},
+        title=str(st.get("title") or "")[:16],
+        subtitle=str(st.get("subtitle") or "")[:16],
+        icon=str(st.get("icon") or "none") if str(st.get("icon") or "none") in BUILTIN_ICONS else "none",
+        bg=str(st.get("bg") or "#131926"),
+        bg2=str(st.get("bg2") or "#0d111b"),
+        accent=str(st.get("accent") or "#FF784F"),
+        fg=str(st.get("fg") or "#FAF9F6"),
+        border=bool(st.get("border", True)),
+        toggle_enabled=bool(obj.get("toggle_enabled", False)),
+    )
+    slot["style"]["emoji"] = str(st.get("emoji") or "")[:4]
+    return slot
+
+
+def generate_profile_from_prompt(llm_cfg: dict[str, Any], description: str) -> dict[str, Any]:
+    """Generate a full 18-slot AKP153 profile (15 main keys + 3 side widgets at slots 5, 11, 17)."""
+    sys_msg = f"""You build complete 18-key macro deck profiles for Ajazz AKP153 (slots "0".."17", where "5","11","17" are the 3 right-hand side LCD info tiles).
+Return ONLY valid JSON:
+{{
+  "name": "<Profile Name>",
+  "app_match": "<optional windows exe like blender.exe or empty>",
+  "page_name": "<short page name>",
+  "slots": {{
+    "0": {{"action": {{"type": "...", "params": {{}}}}, "style": {{"title": "...", "subtitle": "", "icon": "...", "emoji": "", "bg": "#131926", "bg2": "#0d111b", "accent": "#FF784F"}}}},
+    ...
+  }}
+}}
+Use realistic Windows hotkeys/actions for the requested app/workflow, concise <=9-char titles, harmonious dark backgrounds with vibrant Mercury palette accents (#FF784F, #FFE58F, #E5F5BC, #B8B8FF, #AFE4FF, #FFC9D8, #38bdf8, #22c55e), and useful live widgets in slots "5", "11", "17".
+Action param keys: hotkey={{"keys":"Ctrl+Shift+P"}}, shell={{"shell":"powershell","command":"..."}}, open_app={{"target":"code.exe","args":""}}, open_url={{"url":"https://..."}}, media={{"command":"play_pause|prev|next|vol_up|vol_down|vol_mute"}}, system={{"command":"lock_screen|show_desktop|screenshot|task_manager"}}, window={{"command":"always_on_top|snap_left|snap_right|maximize"}}, widget={{"kind":"clock|calendar|cpu|ram|gpu|stopwatch|countdown|now_playing|audio_meter"}}.
+Valid built-in icons: {BUILTIN_ICONS}.
+Valid action types: {[a['id'] for a in ACTION_TYPES]}.
+"""
+    raw = chat_completion(
+        llm_cfg,
+        [{"role": "system", "content": sys_msg}, {"role": "user", "content": description.strip()}],
+        temperature=0.35,
+        max_tokens=_effective_max_tokens(llm_cfg, floor=8192),
+        timeout=120.0,
+    )
+    obj = _extract_json_block(raw)
+    if not isinstance(obj, dict) or not isinstance(obj.get("slots"), dict):
+        raise ValueError("LLM did not return a valid profile JSON")
+
+    built_slots: dict[str, Any] = {}
+    for k_str, raw_slot in obj["slots"].items():
+        try:
+            k_int = int(k_str)
+        except ValueError:
+            continue
+        if not (0 <= k_int < 18) or not isinstance(raw_slot, dict):
+            continue
+        act = raw_slot.get("action") or {"type": "none", "params": {}}
+        st = raw_slot.get("style") or {}
+        ic = str(st.get("icon") or "none")
+        slot = make_slot(
+            str(act.get("type") or "none"),
+            act.get("params") if isinstance(act.get("params"), dict) else {},
+            title=str(st.get("title") or "")[:14],
+            subtitle=str(st.get("subtitle") or "")[:14],
+            icon=ic if ic in BUILTIN_ICONS else "none",
+            bg=str(st.get("bg") or "#131926"),
+            bg2=str(st.get("bg2") or "#0d111b"),
+            accent=str(st.get("accent") or "#FF784F"),
+            fg=str(st.get("fg") or "#FAF9F6"),
+            border=True,
+        )
+        slot["style"]["emoji"] = str(st.get("emoji") or "")[:4]
+        built_slots[str(k_int)] = slot
+
+    return {
+        "id": new_id("prof"),
+        "name": str(obj.get("name") or description[:24]).strip() or "AI Profile",
+        "app_match": str(obj.get("app_match") or "").strip().lower(),
+        "pages": [
+            {
+                "id": new_id("page"),
+                "name": str(obj.get("page_name") or "Home")[:18],
+                "slots": built_slots,
+            }
+        ],
+    }
+
+
+def auto_style_slots(
+    llm_cfg: dict[str, Any],
+    slots: dict[str, Any],
+    palette_hint: str = "Mercury matte palette (cohesive dark backgrounds grouped by category with Tangerine, Butter, Pistachio, Periwinkle, Sky, Bubblegum accents)",
+) -> dict[str, dict[str, Any]]:
+    """Harmonize titles, icons/emojis, and colors across existing configured slots without changing actions."""
+    summary = {}
+    for k, v in slots.items():
+        act = v.get("action") or {}
+        st = v.get("style") or {}
+        summary[k] = {
+            "action_type": act.get("type", "none"),
+            "params": act.get("params", {}),
+            "current_title": st.get("title", ""),
+            "current_subtitle": st.get("subtitle", ""),
+            "has_custom_image": bool(st.get("image")),
+        }
+
+    if not summary:
+        return {}
+
+    sys_msg = f"""You are a visual designer for an Ajazz AKP153 6x3 LCD macro deck.
+Harmonize the visual styling of the provided slots using: {palette_hint}.
+Return ONLY a JSON object mapping slot key string -> style patch:
+{{"0": {{"title": "...", "subtitle": "", "icon": "...", "emoji": "", "bg": "#...", "bg2": "#...", "accent": "#...", "fg": "#FAF9F6"}}, ...}}
+Rules:
+- Keep titles crisp (<=9 chars).
+- Group related keys with matching accents and dark tinted backgrounds.
+- Pick a matching icon from {BUILTIN_ICONS} OR a clean single emoji (if using icon, set emoji to "").
+- Do NOT alter actions; only return style patches for the provided slot keys.
+"""
+    raw = chat_completion(
+        llm_cfg,
+        [{"role": "system", "content": sys_msg}, {"role": "user", "content": json.dumps(summary)}],
+        temperature=0.35,
+        max_tokens=_effective_max_tokens(llm_cfg, floor=4096),
+        timeout=90.0,
+    )
+    patches = _extract_json_block(raw)
+    if not isinstance(patches, dict):
+        raise ValueError("LLM did not return style patches JSON")
+    out: dict[str, dict[str, Any]] = {}
+    for k, st in patches.items():
+        if k in slots and isinstance(st, dict):
+            ic = str(st.get("icon") or "none")
+            out[k] = {
+                "title": str(st.get("title") or slots[k].get("style", {}).get("title", ""))[:14],
+                "subtitle": str(st.get("subtitle") or "")[:14],
+                "icon": ic if ic in BUILTIN_ICONS else "none",
+                "emoji": str(st.get("emoji") or "")[:4],
+                "bg": str(st.get("bg") or "#131926"),
+                "bg2": str(st.get("bg2") or "#0d111b"),
+                "accent": str(st.get("accent") or "#FF784F"),
+                "fg": str(st.get("fg") or "#FAF9F6"),
+            }
+    return out

@@ -1,0 +1,373 @@
+import { useMemo, useState } from 'react';
+import { Check, Layers, Plus, Sparkles, Trash2 } from 'lucide-react';
+import {
+  Badge,
+  Button,
+  DataTable,
+  Dialog,
+  Divider,
+  ExpressionScope,
+  FormField,
+  Input,
+  LiquidTabs,
+  Popover,
+  Text,
+  type DataColumn,
+} from '@mercuryui/ui';
+import type { DeckProfile, ProfileTemplateMeta } from '../types/studio';
+
+interface ProfileManagerDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  profiles: DeckProfile[];
+  templates: ProfileTemplateMeta[];
+  activeProfileId: string;
+  onCreateProfile: (name: string, appMatch: string) => Promise<void>;
+  onCreateFromTemplate: (templateId: string) => Promise<void>;
+  onUpdateProfile: (pid: string, patch: { name?: string; app_match?: string }) => Promise<void>;
+  onDeleteProfile: (pid: string) => Promise<void>;
+  onActivateProfile: (pid: string) => Promise<void>;
+}
+
+function InlineEditableCell({
+  value,
+  placeholder,
+  mono = false,
+  ariaLabel,
+  onCommit,
+}: {
+  value: string;
+  placeholder: string;
+  mono?: boolean;
+  ariaLabel: string;
+  onCommit: (next: string) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+
+  return (
+    <input
+      type="text"
+      className={`studio-table-inline-input${mono ? ' mono' : ''}`}
+      value={draft}
+      placeholder={placeholder}
+      aria-label={ariaLabel}
+      onClick={(e) => e.stopPropagation()}
+      onChange={(e) => setDraft(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          (e.currentTarget as HTMLInputElement).blur();
+        } else if (e.key === 'Escape') {
+          setDraft(value);
+          (e.currentTarget as HTMLInputElement).blur();
+        }
+      }}
+      onBlur={() => {
+        const trimmed = draft.trim();
+        if (trimmed !== value) {
+          onCommit(trimmed);
+        }
+      }}
+    />
+  );
+}
+
+function DeleteProfilePopover({
+  profile,
+  disabled,
+  onConfirm,
+}: {
+  profile: DeckProfile;
+  disabled: boolean;
+  onConfirm: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+
+  if (disabled) {
+    return (
+      <Button
+        size="sm"
+        variant="ghost"
+        className="studio-danger-ghost studio-table-icon-btn"
+        disabled
+        aria-label={`Delete profile ${profile.name}`}
+      >
+        <Trash2 size={14} />
+      </Button>
+    );
+  }
+
+  return (
+    <ExpressionScope level="essential">
+      <Popover.Root open={open} onOpenChange={setOpen}>
+        <Popover.Trigger
+          render={
+            <Button
+              size="sm"
+              variant="ghost"
+              className="studio-danger-ghost studio-table-icon-btn"
+              aria-label={`Delete profile ${profile.name}`}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <Trash2 size={14} />
+            </Button>
+          }
+        />
+        <Popover.Portal>
+          <Popover.Positioner
+            side="bottom"
+            align="end"
+            sideOffset={6}
+            className="studio-select-over-dialog"
+          >
+            <Popover.Popup
+              className="studio-confirm-popover"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <Popover.Title>Delete &ldquo;{profile.name}&rdquo;?</Popover.Title>
+              <Popover.Description>
+                Removes {profile.pages.length} page{profile.pages.length === 1 ? '' : 's'}. You can undo with Ctrl+Z.
+              </Popover.Description>
+              <div className="studio-confirm-actions">
+                <Popover.Close
+                  render={
+                    <Button type="button" size="sm" variant="ghost">
+                      Cancel
+                    </Button>
+                  }
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="destructive"
+                  leftIcon={<Trash2 size={13} />}
+                  onClick={() => {
+                    setOpen(false);
+                    onConfirm();
+                  }}
+                >
+                  Delete
+                </Button>
+              </div>
+            </Popover.Popup>
+          </Popover.Positioner>
+        </Popover.Portal>
+      </Popover.Root>
+    </ExpressionScope>
+  );
+}
+
+export function ProfileManagerDialog({
+  open,
+  onOpenChange,
+  profiles,
+  templates,
+  activeProfileId,
+  onCreateProfile,
+  onCreateFromTemplate,
+  onUpdateProfile,
+  onDeleteProfile,
+  onActivateProfile,
+}: ProfileManagerDialogProps) {
+  const [tab, setTab] = useState<'profiles' | 'templates'>('profiles');
+  const [newName, setNewName] = useState('');
+  const [newApp, setNewApp] = useState('');
+  const [creating, setCreating] = useState(false);
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = newName.trim() || 'New Profile';
+    setCreating(true);
+    try {
+      await onCreateProfile(name, newApp.trim());
+      setNewName('');
+      setNewApp('');
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const columns = useMemo<DataColumn<DeckProfile>[]>(
+    () => [
+      {
+        key: 'name',
+        header: 'Profile',
+        sortable: true,
+        render: (p) => (
+          <InlineEditableCell
+            key={`${p.id}-name-${p.name}`}
+            value={p.name}
+            placeholder="Profile name"
+            ariaLabel={`Profile name for ${p.name}`}
+            onCommit={(next) => {
+              if (next) void onUpdateProfile(p.id, { name: next });
+            }}
+          />
+        ),
+      },
+      {
+        key: 'app_match',
+        header: 'Auto-Switch App',
+        sortable: true,
+        render: (p) => (
+          <InlineEditableCell
+            key={`${p.id}-app-${p.app_match || ''}`}
+            value={p.app_match || ''}
+            placeholder="Optional .exe"
+            mono
+            ariaLabel={`Auto-switch app for ${p.name}`}
+            onCommit={(next) => void onUpdateProfile(p.id, { app_match: next })}
+          />
+        ),
+      },
+      {
+        key: 'pages',
+        header: 'Pages',
+        align: 'end',
+        render: (p) => (
+          <span className="studio-table-pages-count">{p.pages.length}</span>
+        ),
+      },
+      {
+        key: 'id',
+        header: '',
+        align: 'end',
+        render: (p) => {
+          const isActive = p.id === activeProfileId;
+          return (
+            <div className="studio-table-row-actions">
+              {isActive ? (
+                <Badge tone="success" size="sm" className="studio-active-badge">
+                  <Check size={11} /> Active
+                </Badge>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="neutral"
+                  className="studio-table-use-btn"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void onActivateProfile(p.id);
+                  }}
+                >
+                  Use
+                </Button>
+              )}
+              <DeleteProfilePopover
+                profile={p}
+                disabled={profiles.length <= 1}
+                onConfirm={() => void onDeleteProfile(p.id)}
+              />
+            </div>
+          );
+        },
+      },
+    ],
+    [activeProfileId, profiles.length, onActivateProfile, onDeleteProfile, onUpdateProfile],
+  );
+
+  return (
+    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+      <Dialog.Portal>
+        <Dialog.Backdrop />
+        <Dialog.Popup className="studio-dialog-popup studio-profiles-popup">
+          <Dialog.Title>Profiles &amp; Templates</Dialog.Title>
+          <Dialog.Description>
+            Click any name or process cell (e.g. <code>code.exe</code>, <code>obs64.exe</code>) to edit inline.
+          </Dialog.Description>
+
+          {templates.length > 0 && (
+            <div className="studio-settings-tabs-wrap">
+              <LiquidTabs
+                aria-label="Profiles manager tabs"
+                className="studio-two-tabs"
+                value={tab}
+                onValueChange={(v) => setTab(v as 'profiles' | 'templates')}
+                options={[
+                  { value: 'profiles', label: `My Profiles (${profiles.length})`, icon: <Layers size={14} /> },
+                  { value: 'templates', label: 'Starter Templates', icon: <Sparkles size={14} /> },
+                ]}
+              />
+            </div>
+          )}
+
+          {tab === 'profiles' ? (
+            <>
+              <div className="studio-profiles-table-wrap">
+                <DataTable
+                  data={profiles}
+                  columns={columns}
+                  emptyText="No profiles yet."
+                  className="studio-profiles-table"
+                />
+              </div>
+
+              <Divider />
+
+              <form onSubmit={handleCreate} className="studio-new-profile-form">
+                <Text size="xs" weight="semibold" tone="muted">
+                  CREATE BLANK PROFILE
+                </Text>
+                <div className="studio-field-row">
+                  <FormField label="Profile Name">
+                    <Input
+                      value={newName}
+                      placeholder="e.g. VS Code"
+                      onChange={(e) => setNewName(e.target.value)}
+                    />
+                  </FormField>
+                  <FormField label="Auto-Switch App">
+                    <Input
+                      value={newApp}
+                      placeholder="e.g. code.exe"
+                      onChange={(e) => setNewApp(e.target.value)}
+                    />
+                  </FormField>
+                </div>
+                <Dialog.Actions>
+                  <Dialog.Close render={<Button type="button" variant="ghost">Done</Button>} />
+                  <Button
+                    type="submit"
+                    variant="accent"
+                    loading={creating}
+                    leftIcon={<Plus size={15} />}
+                  >
+                    Create Profile
+                  </Button>
+                </Dialog.Actions>
+              </form>
+            </>
+          ) : (
+            <>
+              <div className="studio-template-section" style={{ marginTop: 14 }}>
+                <Text size="xs" weight="semibold" tone="muted">
+                  1-CLICK STARTER TEMPLATES
+                </Text>
+                <div className="studio-template-grid">
+                  {templates.map((tpl) => (
+                    <button
+                      key={tpl.id}
+                      type="button"
+                      className="studio-template-card"
+                      onClick={() => void onCreateFromTemplate(tpl.id)}
+                    >
+                      <div className="studio-template-head">
+                        <Sparkles size={14} />
+                        <span>{tpl.name}</span>
+                      </div>
+                      <span className="studio-template-desc">{tpl.description}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <Dialog.Actions>
+                <Dialog.Close render={<Button type="button" variant="accent">Done</Button>} />
+              </Dialog.Actions>
+            </>
+          )}
+        </Dialog.Popup>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
