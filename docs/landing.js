@@ -163,12 +163,30 @@ const unixCommands = [
   'bash start_studio.sh'
 ].join('\n');
 
+function renderCommands(source) {
+  const fragment = document.createDocumentFragment();
+  source.split('\n').forEach((line, row) => {
+    if (row) fragment.append('\n');
+    line.split(' ').forEach((word, column) => {
+      if (column) fragment.append(' ');
+      const token = document.createElement('span');
+      if (!column) token.className = 'command';
+      else if (word.startsWith('-')) token.className = 'option';
+      else if (word.includes('.') || line.startsWith('cd ')) token.className = 'path';
+      else token.className = 'argument';
+      token.textContent = word;
+      fragment.append(token);
+    });
+  });
+  commands.replaceChildren(fragment);
+}
+
 function selectPlatform(selected) {
   platforms.forEach(button => button.setAttribute('aria-pressed', button === selected));
   document.querySelectorAll('.notes > div').forEach((note, i) => {
     note.hidden = platforms[i] !== selected;
   });
-  commands.textContent = selected === platforms[0] ? windowsCommands : unixCommands;
+  renderCommands(selected === platforms[0] ? windowsCommands : unixCommands);
   commands.parentElement.scrollLeft = 0;
   $('#copy').textContent = 'Copy';
 }

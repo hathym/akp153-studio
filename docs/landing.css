@@ -87,6 +87,10 @@ h2 {font-size:clamp(32px,3.6vw,52px);letter-spacing:-.065em}
 .terminal button {color:#ff936d}
 pre {overflow:auto;padding:20px;margin:0;line-height:2}
 code {font-family:var(--mono)}
+.terminal .command {color:#8ce5b5}
+.terminal .option {color:#ffac88}
+.terminal .argument {color:#cdb4ff}
+.terminal .path {color:#93caff}
 footer span {margin-right:auto}
 @media(max-width:940px){
   .hero,.setup {grid-template-columns:100%;gap:45px}
