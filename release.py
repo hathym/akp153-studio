@@ -611,7 +611,16 @@ def _gh_download_existing_checksums(gh: str, tag: str, repo: str = "") -> str:
 
 def default_release_notes(version: str) -> str:
     changes = ""
-    if version == "1.3.0":
+    if version == "1.4.0":
+        changes = """### Variables, conditional actions and weekly schedules
+
+- Store local variables, display them on keys and use them in Type Text actions.
+- Choose between two actions with If / Else or add variable comparisons to multi-action steps.
+- Schedule weekly profile switches and manage values under Profiles > Automation.
+- Try Score counter and Session status from the Action Library.
+
+"""
+    elif version == "1.3.0":
         changes = """### Community profiles and plugin updates
 
 - Browse four offline layouts in Profiles > Community, search by control or author and preview all 18 positions. Add an inactive copy without changing the active deck.

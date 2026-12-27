@@ -26,6 +26,8 @@ import {
   Type,
   Webhook,
   Workflow,
+  Variable,
+  GitBranch,
 } from 'lucide-react';
 
 interface ActionTypeIconProps {
@@ -69,6 +71,10 @@ export function ActionTypeIcon({ type, size = 15 }: ActionTypeIconProps) {
       return <Webhook size={size} />;
     case 'udp':
       return <Send size={size} />;
+    case 'variable':
+      return <Variable size={size} />;
+    case 'if_else':
+      return <GitBranch size={size} />;
     case 'multi':
       return <Workflow size={size} />;
     case 'folder':

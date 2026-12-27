@@ -154,6 +154,7 @@ async def index_page(_request: Request) -> Response:
 
 
 def _redact_state_for_lan(state: dict) -> None:
+    state.pop("variables", None)
     if isinstance(state.get("config"), dict):
         state["config"] = redact_config_secrets(state["config"])
     if isinstance(state.get("plugins_state"), dict):
@@ -290,6 +291,22 @@ async def api_create_profile_template(request: Request) -> JSONResponse:
     body = await request.json()
     prof = engine.create_profile_from_template(str(body.get("template_id") or "windows_control"))
     return JSONResponse({"ok": True, "profile": prof})
+
+
+async def api_automation(request: Request) -> JSONResponse:
+    try:
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise ValueError("Expected an object.")
+        if "pid" in request.path_params:
+            engine.set_schedules(request.path_params["pid"], body.get("schedules"), body.get("previous", []))
+        else:
+            engine.change_variable(body)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    except OSError:
+        return JSONResponse({"error": "Save failed. Check disk space and permissions."}, status_code=500)
+    return JSONResponse({"ok": True})
 
 
 async def api_update_profile(request: Request) -> JSONResponse:
@@ -818,6 +835,8 @@ routes = [
     Route("/api/profiles/{pid}/export", api_profile_package, methods=["GET"]),
     Route("/api/profiles", api_create_profile, methods=["POST"]),
     Route("/api/profiles/template", api_create_profile_template, methods=["POST"]),
+    Route("/api/variables", api_automation, methods=["POST"]),
+    Route("/api/profiles/{pid}/schedules", api_automation, methods=["POST"]),
     Route("/api/profiles/{pid}", api_update_profile, methods=["PATCH"]),
     Route("/api/profiles/{pid}", api_delete_profile, methods=["DELETE"]),
     Route("/api/profiles/{pid}/activate", api_activate_profile, methods=["POST"]),

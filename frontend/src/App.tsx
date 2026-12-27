@@ -636,6 +636,7 @@ export function App() {
       />
 
       <ProfileManagerDialog
+        variables={state.variables || {}}
         open={profilesOpen}
         onOpenChange={setProfilesOpen}
         profiles={state.config.profiles}

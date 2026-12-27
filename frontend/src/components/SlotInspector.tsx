@@ -357,12 +357,13 @@ export function SlotInspector({
 
           {activeTab === 'style' && (
             <div className="params-stack">
+              <Text size="xs" tone="muted">Use {'{{score}}'} to display a variable in a title or subtitle.</Text>
               <div className="studio-field-row">
                 <FormField label="Title">
                   <Input
                     value={slot.style.title}
                     placeholder="Button label"
-                    maxLength={20}
+                    maxLength={96}
                     onChange={(e) => patchStyle({ title: e.target.value }, false)}
                   />
                 </FormField>
@@ -370,7 +371,7 @@ export function SlotInspector({
                   <Input
                     value={slot.style.subtitle}
                     placeholder="Optional"
-                    maxLength={20}
+                    maxLength={96}
                     onChange={(e) => patchStyle({ subtitle: e.target.value }, false)}
                   />
                 </FormField>
@@ -755,7 +756,7 @@ export function SlotInspector({
                       <Input
                         value={slot.style_on.title}
                         placeholder="ON"
-                        maxLength={20}
+                        maxLength={96}
                         onChange={(e) => patchStyleOn({ title: e.target.value }, false)}
                       />
                     </FormField>
@@ -763,7 +764,7 @@ export function SlotInspector({
                       <Input
                         value={slot.style_on.subtitle}
                         placeholder="Active"
-                        maxLength={20}
+                        maxLength={96}
                         onChange={(e) => patchStyleOn({ subtitle: e.target.value }, false)}
                       />
                     </FormField>

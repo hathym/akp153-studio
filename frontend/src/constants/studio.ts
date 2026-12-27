@@ -170,6 +170,8 @@ export const WIDGET_OPTS = [
 ] as const;
 
 export const MULTI_STEP_TYPES = [
+  { id: 'variable', label: 'Change Variable' },
+  { id: 'if_else', label: 'If / Else' },
   { id: 'python', label: 'Python' },
   { id: 'shell', label: 'Shell' },
   { id: 'hotkey', label: 'Hotkey' },
@@ -202,6 +204,33 @@ export interface ActionPresetCard {
 }
 
 export const QUICK_ACTION_PRESETS: ActionPresetCard[] = [
+  {
+    id: 'preset_score_counter',
+    category: 'Automation',
+    name: 'Score counter',
+    description: 'Tap to add one to score. Hold to reset to zero.',
+    slot: {
+      action: { type: 'variable', params: { name: 'score', operation: 'add', value: '1' } },
+      long_press_enabled: true,
+      long_press_ms: 700,
+      action_long: { type: 'variable', params: { name: 'score', operation: 'set', value: '0' } },
+      style: createDefaultStyle({ title: 'Score', subtitle: '{{score}}', accent: '#7FD9AC' }),
+    },
+  },
+  {
+    id: 'preset_session_status',
+    category: 'Automation',
+    name: 'Session status',
+    description: 'Use If / Else to switch the session label between Focus and Break.',
+    slot: {
+      action: { type: 'if_else', params: {
+        condition: 'variable', variable: 'session', operator: 'equals', compare: 'Focus',
+        then: { type: 'variable', params: { name: 'session', operation: 'set', value: 'Break' } },
+        else: { type: 'variable', params: { name: 'session', operation: 'set', value: 'Focus' } },
+      } },
+      style: createDefaultStyle({ title: 'Session', subtitle: '{{session}}', accent: '#97BEFF' }),
+    },
+  },
   {
     id: 'preset_ai_grammar',
     category: 'AI',

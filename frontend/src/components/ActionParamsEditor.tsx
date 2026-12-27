@@ -91,6 +91,50 @@ import { ActionTypeIcon } from './ActionTypeIcon';
 import { PluginPropertyInspector } from './PluginPropertyInspector';
 import { PythonCodeEditor } from './PythonCodeEditor';
 
+type Rule = Pick<MultiStep, 'condition' | 'operator' | 'variable' | 'compare'>;
+
+function ConditionEditor({ rule, patch, optional = false }: {
+  rule: Rule;
+  patch: (change: Rule, immediate: boolean) => void;
+  optional?: boolean;
+}) {
+  const condition = rule.condition || (optional ? 'always' : '');
+  const op = rule.operator || 'equals';
+  return <>
+    <label className="studio-switch-row">
+      <span>{optional ? 'Run when' : 'If'}</span>
+      <select className="studio-step-condition" value={condition}
+        onChange={(e) => patch({ condition: e.target.value }, true)}>
+        {optional ? <option value="always">Always</option> : <option value="" disabled>Choose condition</option>}
+        <option value="variable">Variable</option>
+        <option value="recording">OBS is recording</option>
+        <option value="not_recording">OBS is not recording</option>
+        <option value="streaming">OBS is streaming</option>
+        <option value="not_streaming">OBS is not streaming</option>
+      </select>
+    </label>
+    {condition === 'variable' ? <>
+      <Input aria-label="Variable to compare" placeholder="Variable name, e.g. score" maxLength={48}
+        value={rule.variable || ''} onChange={(e) => patch({ variable: e.target.value }, false)} />
+      <select aria-label="Comparison" className="studio-step-condition" value={op}
+        onChange={(e) => patch({ operator: e.target.value }, true)}>
+        <option value="equals">Equals</option>
+        <option value="differs">Does not equal</option>
+        <option value="above">Greater than</option>
+        <option value="below">Less than</option>
+        <option value="exists">Is set</option>
+        <option value="missing">Is missing</option>
+      </select>
+      {op !== 'exists' && op !== 'missing' && (
+        <Input aria-label="Comparison value" placeholder={['above', 'below'].includes(op) ? 'Whole number' : 'Exact text'}
+          value={rule.compare || ''} onChange={(e) => patch({ compare: e.target.value }, false)} />
+      )}
+    </> : condition && condition !== 'always' && (
+      <Text size="xs" tone="muted">Skipped when OBS tally is disconnected.</Text>
+    )}
+  </>;
+}
+
 interface ActionParamsEditorProps {
   action: SlotAction;
   pages: DeckPage[];
@@ -240,6 +284,56 @@ export function ActionParamsEditor({
       .finally(() => setLoadingObs(false));
   };
 
+  if (type === 'variable') {
+    const operation = String(params.operation || 'set');
+    return <div className="params-stack">
+      <FormField label="Variable name">
+        <Input value={String(params.name || '')} maxLength={48} placeholder="score"
+          onChange={(e) => setParam('name', e.target.value)} />
+      </FormField>
+      <select aria-label="Variable operation" className="studio-step-condition" value={operation}
+        onChange={(e) => onChange({ ...action, params: { ...params, operation: e.target.value,
+          value: e.target.value === 'add' ? '1' : '' } }, true)}>
+        <option value="set">Set text</option>
+        <option value="add">Add or subtract</option>
+        <option value="toggle">Toggle true / false</option>
+        <option value="clear">Delete</option>
+      </select>
+      {(operation === 'set' || operation === 'add') && (
+        <FormField label={operation === 'add' ? 'Whole number (use -1 to subtract)' : 'Value'}>
+          <Input maxLength={1024} value={String(params.value ?? (operation === 'add' ? '1' : ''))}
+            onChange={(e) => setParam('value', e.target.value)} />
+        </FormField>
+      )}
+      <Text size="xs" tone="muted">Use {'{{score}}'} in a tile title or Type Text action. Values are local and shared across profiles.</Text>
+    </div>;
+  }
+
+  if (type === 'if_else') {
+    return <div className="params-stack">
+      <ConditionEditor rule={params as Rule}
+        patch={(change, immediate) => onChange({ ...action, params: { ...params, ...change } }, immediate)} />
+      {['then', 'else'].map(branch => {
+        const child = params[branch] as SlotAction | undefined;
+        return <Surface key={branch} tone="subtle" radius="md" padding={12} className="params-stack">
+          <label className="studio-switch-row">
+            <span>{branch === 'then' ? 'Then' : 'Else'}</span>
+            <select className="studio-step-condition" value={child?.type || 'none'}
+              onChange={(e) => setParam(branch, { type: e.target.value,
+                params: e.target.value === 'profile' ? { profile_id: profiles[0]?.id } : {} }, true)}>
+              <option value="none">Do nothing</option>
+              {MULTI_STEP_TYPES.filter(t => !['delay', 'if_else'].includes(t.id)).map(t =>
+                <option key={t.id} value={t.id}>{t.label}</option>)}
+            </select>
+          </label>
+          {child && !['none', 'if_else', 'multi'].includes(child.type) &&
+            <ActionParamsEditor key={child.type} action={child} pages={pages} profiles={profiles}
+              selectedKey={selectedKey} onChange={(next, immediate) => setParam(branch, next, immediate)} />}
+        </Surface>;
+      })}
+    </div>;
+  }
+
   if (type === 'none') {
     return (
       <Surface tone="subtle" radius="md" padding={14}>
@@ -384,7 +478,7 @@ export function ActionParamsEditor({
         <Textarea
           rows={4}
           autoGrow={false}
-          placeholder="Text to type automatically…"
+          placeholder="Example: Current score is {{score}}"
           value={String(params.text || '')}
           onChange={(e) => setParam('text', e.target.value, false)}
         />
@@ -1324,20 +1418,7 @@ export function ActionParamsEditor({
                   pages={pages} profiles={profiles} selectedKey={selectedKey}
                   onChange={(next, immediate) => patch({ params: next.params }, immediate)} />
               )}
-              <label className="studio-switch-row">
-                <span>Run when</span>
-                <select className="studio-step-condition" value={step.condition || 'always'}
-                  onChange={(e) => patch({ condition: e.target.value })}>
-                  <option value="always">Always</option>
-                  <option value="recording">OBS is recording</option>
-                  <option value="not_recording">OBS is not recording</option>
-                  <option value="streaming">OBS is streaming</option>
-                  <option value="not_streaming">OBS is not streaming</option>
-                </select>
-              </label>
-              {step.condition && step.condition !== 'always' && (
-                <Text size="xs" tone="muted">Skipped when OBS tally is disconnected.</Text>
-              )}
+              <ConditionEditor rule={step} patch={patch} optional />
               {mode === 'sequence' && step.type !== 'delay' && (
                 <label className="studio-switch-row">
                   <Switch checked={Boolean(step.continue_on_error)}

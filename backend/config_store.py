@@ -4,6 +4,7 @@ import json
 import time
 from pathlib import Path
 
+from . import automation
 from .shortcuts import bindings
 from .driver import KEY_COUNT
 from .models import create_default_config, ensure_valid_config
@@ -16,6 +17,17 @@ def _check_action(action, key):
     if (not isinstance(action, dict) or not isinstance(action.get("type"), str)
             or not isinstance(action.get("params", {}), dict)):
         raise ValueError(f"Invalid action on key {key}.")
+    params = action.get("params", {})
+    if action["type"] == "variable":
+        if params.get("operation", "set") not in automation.OPERATIONS:
+            raise ValueError("Unknown variable operation.")
+        if not all(isinstance(params.get(field, ""), str) for field in ("name", "value")):
+            raise ValueError("Variable names and values must be text.")
+    if action["type"] == "if_else":
+        automation.check_rule(params)
+        for branch in ("then", "else"):
+            if branch in params:
+                _check_action(params[branch], key)
     if action["type"] == "multi":
         steps = action.get("params", {}).get("steps", [])
         if not isinstance(steps, list):
@@ -25,8 +37,7 @@ def _check_action(action, key):
             delay = step.get("delay_ms", 0)
             if type(delay) is not int or delay < 0:
                 raise ValueError("Step delays must be non-negative milliseconds.")
-            if step.get("condition", "always") not in ("always", "streaming", "recording", "not_streaming", "not_recording"):
-                raise ValueError("Unknown step condition.")
+            automation.check_rule(step)
 
 
 def check_slots(slots):
@@ -72,6 +83,7 @@ def validated_config(raw):
             raise ValueError("Invalid application match.")
         for page in _records(profile.get("pages"), "page"):
             check_slots(page.get("slots", {}))
+    automation.check_schedules(raw["profiles"])
     if "active_profile_id" in raw and not isinstance(raw["active_profile_id"], str):
         raise ValueError("Invalid active profile ID.")
     for field in ("obs", "llm"):

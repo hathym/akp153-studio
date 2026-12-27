@@ -1,3 +1,4 @@
+import { AutomationPanel } from './AutomationPanel';
 import { ProfileGallery } from './ProfileGallery';
 import { studioApi } from '../api/studioApi';
 import { useMemo, useRef, useState } from 'react';
@@ -24,6 +25,7 @@ interface ProfileManagerDialogProps {
   profiles: DeckProfile[];
   templates: ProfileTemplateMeta[];
   activeProfileId: string;
+  variables: Record<string, string>;
   onCreateProfile: (name: string, appMatch: string) => Promise<void>;
   onCreateFromTemplate: (templateId: string) => Promise<void>;
   onUpdateProfile: (pid: string, patch: { name?: string; app_match?: string }) => Promise<void>;
@@ -164,13 +166,14 @@ export function ProfileManagerDialog({
   profiles,
   templates,
   activeProfileId,
+  variables,
   onCreateProfile,
   onCreateFromTemplate,
   onUpdateProfile,
   onDeleteProfile,
   onActivateProfile,
 }: ProfileManagerDialogProps) {
-  const [tab, setTab] = useState<'profiles' | 'templates' | 'gallery'>('profiles');
+  const [tab, setTab] = useState<'profiles' | 'templates' | 'gallery' | 'automation'>('profiles');
   const [newName, setNewName] = useState('');
   const [newApp, setNewApp] = useState('');
   const [creating, setCreating] = useState(false);
@@ -324,9 +327,10 @@ export function ProfileManagerDialog({
                 aria-label="Profiles manager tabs"
                 className="studio-profile-tabs"
                 value={tab}
-                onValueChange={(v) => setTab(v as 'profiles' | 'templates' | 'gallery')}
+                onValueChange={(v) => setTab(v as 'profiles' | 'templates' | 'gallery' | 'automation')}
                 options={[
                   { value: 'profiles', label: `My Profiles (${profiles.length})`, icon: <Layers size={14} /> },
+                  { value: 'automation', label: 'Automation' },
                   { value: 'gallery', label: 'Community', icon: <Sparkles size={14} /> },
                   { value: 'templates', label: 'Starter Templates', icon: <Sparkles size={14} /> },
                 ]}
@@ -334,7 +338,14 @@ export function ProfileManagerDialog({
             </div>
           )}
 
-          {tab === 'gallery' ? (
+          {tab === 'automation' ? (
+            <>
+              <AutomationPanel profiles={profiles} activeProfileId={activeProfileId} variables={variables} />
+              <Dialog.Actions>
+                <Dialog.Close render={<Button type="button" variant="accent">Done</Button>} />
+              </Dialog.Actions>
+            </>
+          ) : tab === 'gallery' ? (
             <>
               <ProfileGallery />
               <Dialog.Actions>

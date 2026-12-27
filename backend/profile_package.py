@@ -27,6 +27,9 @@ def _actions(action):
     if not action:
         return
     yield action
+    if action["type"] == "if_else":
+        for branch in ("then", "else"):
+            yield from _actions(action.get("params", {}).get(branch))
     if action["type"] == "multi":
         for step in action.get("params", {}).get("steps", []):
             yield from _actions(step)
@@ -35,6 +38,7 @@ def _actions(action):
 def _prepare(profile, importing=False, plugins=None):
     old_id = profile["id"]
     profile["app_match"] = ""
+    profile.pop("schedules", None)
     if importing:
         profile["id"] = new_id("prof")
     for page in profile["pages"]:

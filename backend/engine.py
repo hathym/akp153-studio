@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+from datetime import datetime
 import json
 import sys
 import threading
@@ -14,7 +15,7 @@ from typing import Any, Optional
 
 import psutil
 
-from . import config_store, shortcuts
+from . import automation, config_store, shortcuts
 from .actions import execute_action, get_foreground_process_name, send_hotkey_down, send_hotkey_up
 from .audio_ctrl import get_master_audio_peak
 from .driver import AKP153Device, KEY_COUNT, SIDE_SLOTS, find_devices
@@ -53,6 +54,12 @@ class StudioEngine:
 
         self._lock = threading.RLock()
         self.config: dict[str, Any] = self._load_config()
+        self.variables_path = self.data_dir / "variables.json"
+        self.variables, warning = automation.load_values(self.variables_path)
+        if warning:
+            self.recovery_notice = f"{self.recovery_notice} {warning}".strip()
+        self._schedule_date = None
+        self._schedule_fired: set[str] = set()
         self.widgets = WidgetManager()
         self.icon_packs = IconPackManager(self.packs_dir)
         self.obs_tally = ObsTallyMonitor(
@@ -129,6 +136,7 @@ class StudioEngine:
         remote_text: Optional[str] = None
         if msg_type == "state" and isinstance(payload, dict) and isinstance(payload.get("config"), dict):
             redacted = dict(payload)
+            redacted.pop("variables", None)
             redacted["config"] = redact_config_secrets(payload["config"])
             if isinstance(redacted.get("plugins_state"), dict):
                 ps = copy.deepcopy(redacted["plugins_state"])
@@ -307,6 +315,7 @@ class StudioEngine:
             return {
                 "device": self.device_status(),
                 "config": copy.deepcopy(self.config),
+                "variables": dict(self.variables),
                 "active_profile_id": prof["id"],
                 "active_page_index": page_idx,
                 "active_page_id": page["id"],
@@ -394,6 +403,11 @@ class StudioEngine:
         uid = self.slot_uid(slot_key)
         toggled = bool(slot_cfg.get("toggle_enabled")) and self.toggle_states.get(uid, False)
         style = (slot_cfg.get("style_on") if toggled else slot_cfg.get("style")) or {}
+        style = dict(style)
+        for field in ("title", "subtitle"):
+            value = style.get(field)
+            if isinstance(value, str) and "{{" in value:
+                style[field] = automation.expand(value, self.variables)[:96]
         action = slot_cfg.get("action") or {}
         atype = action.get("type") or "none"
         pressed = slot_key in self.pressed_keys
@@ -587,17 +601,62 @@ class StudioEngine:
         self._broadcast("device", self.device_status())
         return self._asleep
 
+    def change_variable(self, params: dict[str, Any]) -> None:
+        with self._lock:
+            next_values = automation.changed(self.variables, params)
+            if next_values == self.variables:
+                return
+            config_store._write(self.variables_path, json.dumps(next_values).encode())
+            self.variables = next_values
+            affected = [int(key) for key, slot in self.get_active_slots_dict().items()
+                        if any("{{" in str((slot.get(style) or {}).get(field, ""))
+                               for style in ("style", "style_on") for field in ("title", "subtitle"))]
+        for key in affected:
+            self.render_slot(key, force_hw=True)
+        self._broadcast("state", self.get_full_state())
+
+    def set_schedules(self, profile_id: str, schedules: list, previous: list) -> None:
+        with self._lock:
+            profile = next((p for p in self.config["profiles"] if p["id"] == profile_id), None)
+            if not profile:
+                raise ValueError("Profile no longer exists.")
+            if profile.get("schedules", []) != previous:
+                raise ValueError("Schedules changed. Reopen this tab before saving.")
+            profiles = [{**p, "schedules": schedules} if p is profile else p for p in self.config["profiles"]]
+            automation.check_schedules(profiles)
+            candidate = {**self.config, "profiles": profiles}
+            self._save_config_unlocked(candidate)
+            self.config = candidate
+        self._broadcast("state", self.get_full_state())
+
+    def _run_schedule(self, now: datetime) -> None:
+        with self._lock:
+            if self._schedule_date != now.date():
+                self._schedule_fired.clear()
+                self._schedule_date = now.date()
+            minute = now.strftime("%H:%M")
+            if minute in self._schedule_fired:
+                return
+            pid = automation.due_profile(self.config["profiles"], now)
+            if pid is None:
+                return
+            self._schedule_fired.add(minute)
+            self._manual_profile_until = time.monotonic() + 60
+        self.switch_profile(pid, manual=False)
+        self.add_log("info", f"Scheduled profile at {minute}: {pid}")
+
     def switch_profile(self, profile_id: str, manual: bool = True) -> None:
         with self._lock:
             if not any(p["id"] == profile_id for p in self.config["profiles"]):
                 return
             if self.config["active_profile_id"] == profile_id:
                 return
-            self.config["active_profile_id"] = profile_id
+            candidate = {**self.config, "active_profile_id": profile_id}
+            self._save_config_unlocked(candidate)
+            self.config = candidate
             self.folder_stack.clear()
             if manual:
                 self._manual_profile_until = time.monotonic() + 8.0
-            self._save_config_unlocked(self.config)
         self.plugins.sync_visible_slots(self.get_active_slots_dict())
         self.render_all(force_hw=True)
         self._broadcast("state", self.get_full_state())
@@ -1144,6 +1203,11 @@ class StudioEngine:
                 ]
             for wk in widget_keys:
                 self.render_slot(wk)
+
+            try:
+                self._run_schedule(datetime.now())
+            except Exception as exc:
+                self.add_log("error", f"Scheduled profile switch failed: {exc}")
 
             if self.config.get("auto_switch") and time.monotonic() >= self._manual_profile_until:
                 fg = get_foreground_process_name()

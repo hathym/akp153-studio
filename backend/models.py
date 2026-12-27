@@ -31,6 +31,8 @@ ACTION_TYPES = [
     {"id": "ai_prompt", "label": "AI Prompt / Screen Vision", "category": "AI"},
     {"id": "http", "label": "HTTP / Webhook", "category": "Network"},
     {"id": "udp", "label": "UDP Network Packet", "category": "Network"},
+    {"id": "variable", "label": "Change Variable", "category": "Automation"},
+    {"id": "if_else", "label": "If / Else", "category": "Automation"},
     {"id": "multi", "label": "Multi-Action (Seq / Cycle)", "category": "Automation"},
     {"id": "folder", "label": "Open Sub-Folder", "category": "Deck"},
     {"id": "folder_back", "label": "Exit Folder (Back)", "category": "Deck"},

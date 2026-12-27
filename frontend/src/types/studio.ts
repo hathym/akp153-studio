@@ -32,6 +32,9 @@ export interface MultiStep {
   params: Record<string, unknown>;
   delay_ms: number;
   condition?: string;
+  operator?: string;
+  variable?: string;
+  compare?: string;
   continue_on_error?: boolean;
 }
 
@@ -60,7 +63,14 @@ export interface DeckPage {
   slots: Record<string, SlotConfig>;
 }
 
+export interface ProfileSchedule {
+  time: string;
+  days: number[];
+  enabled?: boolean;
+}
+
 export interface DeckProfile {
+  schedules?: ProfileSchedule[];
   id: string;
   name: string;
   app_match: string;
@@ -305,6 +315,7 @@ export interface StudioMeta {
 }
 
 export interface StudioState {
+  variables?: Record<string, string>;
   device: DeviceStatus;
   config: StudioConfig;
   active_profile_id: string;

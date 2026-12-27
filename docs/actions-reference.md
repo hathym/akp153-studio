@@ -1,8 +1,8 @@
 [← Workspace & Deck](workspace-and-deck.md) · **Actions Reference** · [Widgets](widgets-reference.md) · [OBS & Audio](obs-and-audio.md) · [AI & Python SDK](ai-and-python-sdk.md)
 
-# Actions Reference (27 Action Types)
+# Actions Reference (29 Action Types)
 
-AKP153 Studio includes **27 action types** spanning desktop automation, audio control, OBS Studio, OpenAI-compatible AI, OpenAction & Elgato plugins, networking, scripting, and deck navigation.
+AKP153 Studio includes **29 action types** spanning desktop automation, audio control, OBS Studio, OpenAI-compatible AI, OpenAction & Elgato plugins, networking, scripting, and deck navigation.
 
 ---
 
@@ -45,6 +45,8 @@ flowchart TD
 | **AI** | `ai_prompt` | AI Prompt / Screen Vision | 1-tap LLM text transformation or screenshot Vision analysis. |
 | **Network** | `http` | HTTP / Webhook | Send HTTP requests (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`). |
 | **Network** | `udp` | UDP Network Packet | Send UTF-8 or raw Hex UDP datagrams to any host/port. |
+| **Automation** | `variable` | [Change Variable](workflows.md) | Set text, add a signed integer, toggle a flag or delete a value. |
+| **Automation** | `if_else` | [If / Else](workflows.md) | Choose between two actions using a variable or OBS tally. |
 | **Automation** | `multi` | Multi-Action (Seq / Cycle) | Chain multiple actions in Sequence (with delays), Cycle, or Random mode. |
 | **Deck** | `folder` | Open Sub-Folder | Enter a nested 18-slot sub-deck. |
 | **Deck** | `folder_back` | Exit Folder (Back) | Return to the parent folder or page. |
@@ -252,7 +254,7 @@ Combine multiple actions onto a single key with three execution modes:
 
 Drag a step heading onto another heading or use **Up** and **Down**. Each step uses the same parameter editor as its standalone action. **Add Wait** inserts a delay in milliseconds. In sequence mode you can also set a delay after any action.
 
-**Run when** checks the live OBS tally before each step. Enable tally in Settings to use these conditions. A disconnected tally skips conditional steps, including negative conditions. Skipped steps have no delay. Cycle and Random choose one step per press, even if its condition skips it.
+**Run when** can compare a [local variable](workflows.md) or check the live OBS tally before each step. A standalone **If / Else** action also works inside a sequence. Enable tally in Settings to use these conditions. A disconnected tally skips conditional steps, including negative conditions. Skipped steps have no delay. Cycle and Random choose one step per press, even if its condition skips it.
 
 A sequence stops when an action raises an error, a foreground shell exits unsuccessfully or HTTP returns 400 or above. Enable **Continue after an error** on that step to log the error and proceed. Detached commands only report launch errors.
 

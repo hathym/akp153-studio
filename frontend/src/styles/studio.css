@@ -1472,7 +1472,47 @@
   .studio-profile-tabs {
     width: 100%;
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .studio-automation {
+    max-height: 52vh;
+    overflow-y: auto;
+    font-size: 13px;
+    padding: 4px;
+  }
+
+  .studio-automation-status { font-size: 13px; padding: 8px; }
+
+  .studio-automation-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    overflow-wrap: anywhere;
+  }
+
+  .studio-automation-row > :first-child { flex: 1; min-width: 0; }
+  .studio-automation-row > :nth-child(2) { min-width: 0; }
+  .studio-weekdays { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+
+  .studio-weekdays button {
+    border: 1px solid var(--mx-color-rim);
+    background: transparent;
+    border-radius: 6px;
+    color: inherit;
+    padding: 7px 0;
+    cursor: pointer;
+  }
+
+  .studio-weekdays button[aria-pressed=true] {
+    background: #ff784f;
+    color: #14171c;
+    font-weight: 650;
+  }
+
+  @media (max-width: 620px) {
+    .studio-profile-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .studio-automation-row { flex-wrap: wrap; }
   }
 
   .studio-gallery-list {

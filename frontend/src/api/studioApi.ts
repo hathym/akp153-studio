@@ -10,6 +10,7 @@ import type {
   ObsInfo,
   OpenActionCatalogItem,
   PluginLogEntry,
+  ProfileSchedule,
   PluginNodeRuntime,
   PluginPiBootstrap,
   PluginsState,
@@ -46,7 +47,7 @@ export function registerEditFlush(flush: () => Promise<void>) {
 }
 
 async function request<T>(url: string, method = 'GET', body?: unknown): Promise<T> {
-  if (method !== 'GET' && method !== 'PUT' && /^\/api\/(profiles|pages|folder|slots|config|ai)(\/|$)/.test(url)) {
+  if (method !== 'GET' && method !== 'PUT' && /^\/api\/(profiles|pages|folder|slots|config|ai|variables)(\/|$)/.test(url)) {
     await flushEdits?.();
   }
   const headers: Record<string, string> = {};
@@ -124,6 +125,12 @@ export const studioApi = {
 
   createProfileTemplate: (template_id: string) =>
     request<{ ok: boolean }>('/api/profiles/template', 'POST', { template_id }),
+
+  setSchedules: (pid: string, schedules: ProfileSchedule[], previous: ProfileSchedule[]) =>
+    request<{ ok: boolean }>(`/api/profiles/${encodeURIComponent(pid)}/schedules`, 'POST', { schedules, previous }),
+
+  changeVariable: (name: string, operation: 'set' | 'clear', value = '') =>
+    request<{ ok: boolean }>('/api/variables', 'POST', { name, operation, value }),
 
   updateProfile: (pid: string, patch: { name?: string; app_match?: string }) =>
     request<{ ok: boolean }>(`/api/profiles/${pid}`, 'PATCH', patch),

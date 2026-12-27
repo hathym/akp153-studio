@@ -21,7 +21,7 @@ Browse the complete, illustrated documentation suite in [`docs/`](docs/README.md
 | **[Documentation Home](docs/README.md)** | Full feature matrix, visual tour, and architecture overview |
 | **[Getting Started & Hardware Setup](docs/getting-started.md)** | Install, supported VID/PID decks, CLI flags, system tray & auto-start |
 | **[Studio Workspace, Tile Designer & Profiles](docs/workspace-and-deck.md)** | Deck layout, Action Library, Tile Designer, `.sdIconPack`, GIFs, 2-State & Long-Press, Profiles, Templates, Sub-Folders, Wallpapers & Shortcuts |
-| **[Actions Reference (27 Types)](docs/actions-reference.md)** | All 27 action types with parameters, modes, and examples |
+| **[Actions Reference (29 Types)](docs/actions-reference.md)** | All 29 action types with parameters, modes, and examples |
 | **[OpenAction & Elgato Plugins](docs/plugins.md)** | Built-in 220+ OpenAction Marketplace catalog, `.streamDeckPlugin` / `.openActionPlugin` import, Property Inspectors, SVG `setImage` & Node.js/native runtimes |
 | **[Live Widgets Reference (18 Widgets)](docs/widgets-reference.md)** | Clock, Calendar, Weather, World Clock, Timers, SMTC Now Playing, Telemetry, Spectrum & Python Live Widgets |
 | **[OBS Studio & Windows Audio](docs/obs-and-audio.md)** | OBS WebSocket v5, Live Tally Sync, Hybrid MP4 Chapters, Playback Switcher, Per-App Mixer & Soundboard |
@@ -54,12 +54,13 @@ Browse the complete, illustrated documentation suite in [`docs/`](docs/README.md
 ## Features
 
 - **Pure-Python Cross-Platform USB HID Driver (Windows, Linux & macOS):** Supports 8 Ajazz / Mirabox VID/PID variants with multi-device detection, hardware sleep/wake, brightness control, animated GIF keys, full-deck wallpaper slicing, and sleep screensavers.
+- **[Variables and scheduling](docs/workflows.md)** let you display counters on keys, branch on variable or OBS state, and switch profiles on a weekly schedule.
 - **Multi-action automation:** Reorder steps, add waits, branch on OBS recording or streaming state, and configure error handling. Trigger visible keys with native Windows global shortcuts or desktop shortcut commands on Linux and macOS.
 - **[Community gallery](docs/community-gallery.md)** includes four offline layouts for recording, focus intervals, slide presentations and code review. Preview each key, import a copy or contribute a layout.
 - **[Plugin updates](docs/plugins.md#checking-for-updates)** let you check installed plugins against OpenAction and choose when to install a newer version.
 - **[Shareable profiles](docs/workspace-and-deck.md#sharing-one-profile):** Export a single profile with its custom icons and plugin list. Import a copy without replacing your existing deck.
 - **Profiles, Pages, & Nested Sub-Folders:** Auto-switch profiles based on the focused application, 1-click starter templates, undo/redo (`Ctrl+Z` / `Ctrl+Y`), cross-page copy/paste, and drag-and-drop key rearrangement.
-- **27 Action Types & 18 Live Widgets:**
+- **29 Action Types & 18 Live Widgets:**
   - **OpenAction & Elgato Stream Deck Plugins:** Native OpenAction API & Elgato SDK v2/v3 host with a built-in **OpenAction Marketplace** browser (220+ open-source plugins with 1-click install), `.streamDeckPlugin` / `.openActionPlugin` / local folder import, target-triple `CodePaths` + Node.js/native runners, dynamic SVG (`resvg-py`) & PNG `setImage`, multi-state tiles, and embedded HTML Property Inspectors (`connectOpenActionSocket` & `connectElgatoStreamDeckSocket`).
   - **Widgets:** Clock, Tear-off Calendar, Live Weather, World Clock, Stopwatch, Countdown Timer, Now Playing album art (Windows SMTC, Linux MPRIS via `playerctl`, macOS Spotify/Music & `nowplaying-cli`), CPU / RAM / NVIDIA GPU / Disk / Battery / Network Speed, Live Audio Spectrum Bars, Note/Counter, and **Custom Python Live Widgets**.
   - **Audio & OBS Studio:** Playback device switcher, mic mute toggle, per-app volume mixer (`pycaw` on Windows, `pactl`/`wpctl` on Linux; `osascript` + optional `SwitchAudioSource` on macOS), multi-clip soundboard (`winmm` / `ffplay` / `afplay`), and OBS WebSocket v5 control (recording, streaming, scenes, source visibility, audio mute, Hybrid MP4 chapter markers) with live REC / LIVE / active-scene / audio-mute / chapter-counter tally sync.

@@ -22,6 +22,7 @@ from typing import Any, Callable
 import httpx
 import psutil
 
+from . import automation
 from .audio_ctrl import (
     control_app_volume,
     cycle_playback_devices,
@@ -1275,8 +1276,25 @@ def execute_action(
     if atype == "hotkey":
         return send_hotkey(params.get("keys", ""))
 
+    if atype == "variable":
+        engine.change_variable(params)
+        return f"Updated variable {params['name']}"
+
+    if atype == "if_else":
+        if params.get("condition", "always") == "always":
+            return "Choose a condition"
+        matched = automation.matches(params, engine)
+        if matched is None:
+            return "Skipped (OBS disconnected)"
+        branch = "then" if matched else "else"
+        selected = params.get(branch) or {"type": "none"}
+        result = execute_action(selected, engine=engine, slot_key=slot_key, toggled=toggled,
+                                is_long=is_long, log_fn=log_fn, in_sequence=in_sequence)
+        return f"{branch}: {result}"
+
     if atype == "text":
-        return type_unicode_text(params.get("text", ""))
+        text = params.get("text", "")
+        return type_unicode_text(automation.expand(text, engine.variables) if "{{" in text else text)
 
     if atype == "mouse":
         return execute_mouse_action(params)
@@ -1435,19 +1453,10 @@ def execute_action(
                 break
             step = steps[idx]
             label = f"{mode.title()} #{idx + 1}/{len(steps)}"
-            condition = step.get("condition", "always")
-            if condition != "always":
-                tally = engine.obs_tally.get_state()
-                allowed = {
-                    "recording": tally["recording"],
-                    "not_recording": not tally["recording"],
-                    "streaming": tally["streaming"],
-                    "not_streaming": not tally["streaming"],
-                }
-                if not tally["connected"] or not allowed.get(condition, False):
-                    results.append(f"{label} skipped (OBS condition)")
-                    continue
             try:
+                if not automation.matches(step, engine):
+                    results.append(f"{label} skipped (condition)")
+                    continue
                 if step.get("type") == "delay":
                     res = "Wait"
                 else:
