@@ -13,6 +13,7 @@ interface PagesBarProps {
   pages: DeckPage[];
   activePageIndex: number;
   onActivatePage: (idx: number) => void;
+  onBulkEdit: () => void;
   onAddPage: () => void;
   onRenamePage: (idx: number, name: string) => void;
   onDeletePage: (idx: number) => void;
@@ -22,6 +23,7 @@ export function PagesBar({
   pages,
   activePageIndex,
   onActivatePage,
+  onBulkEdit,
   onAddPage,
   onRenamePage,
   onDeletePage,
@@ -62,6 +64,7 @@ export function PagesBar({
       </div>
 
       <div className="studio-pages-actions">
+        <Button size="sm" variant="neutral" onClick={onBulkEdit}>Bulk edit</Button>
         <Button
           variant="neutral"
           size="sm"

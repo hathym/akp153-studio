@@ -5,6 +5,7 @@ import {
   Moon,
   Palette,
   Play,
+  Search,
   Settings,
   Sun,
   Trash2,
@@ -27,6 +28,7 @@ interface StudioCommandPaletteProps {
   onTriggerSelected: () => void;
   onClearLogs: () => void;
   onOpenProfiles: () => void;
+  onFindKeys: () => void;
   onOpenSettings: () => void;
 }
 
@@ -44,6 +46,7 @@ export function StudioCommandPalette({
   onTriggerSelected,
   onClearLogs,
   onOpenProfiles,
+  onFindKeys,
   onOpenSettings,
 }: StudioCommandPaletteProps) {
   const { toggleTheme, resolvedTheme } = useTheme();
@@ -91,6 +94,14 @@ export function StudioCommandPalette({
         onSelect: onOpenProfiles,
       },
       {
+        id: 'find-keys',
+        group: 'Studio',
+        label: 'Find keys',
+        description: 'Search all profiles, pages and folders (Ctrl+Shift+F)',
+        icon: <Search size={15} />,
+        onSelect: onFindKeys,
+      },
+      {
         id: 'open-settings',
         group: 'Studio',
         label: 'Studio Settings & Backup',
@@ -135,6 +146,7 @@ export function StudioCommandPalette({
     onAddPage,
     onClearLogs,
     onOpenProfiles,
+    onFindKeys,
     onOpenSettings,
     toggleTheme,
     onSelectProfile,

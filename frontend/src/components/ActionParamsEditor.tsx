@@ -34,7 +34,6 @@ import {
   PanelRight,
   Pin,
   Play,
-  Plus,
   Puzzle,
   Radio,
   RefreshCw,
@@ -66,6 +65,7 @@ import {
   Text,
   Textarea,
 } from '@mercuryui/ui';
+import { WorkflowEditor } from './WorkflowEditor';
 import { studioApi } from '../api/studioApi';
 import {
   AI_PROMPT_PRESETS,
@@ -1341,7 +1341,8 @@ export function ActionParamsEditor({
           />
         </FormField>
 
-        {steps.map((step, idx) => {
+        <WorkflowEditor steps={steps} mode={mode} update={next => updateSteps(next, true)}
+          renderStep={(step, idx) => {
           const meta = MULTI_STEP_TYPES.find((t) => t.id === step.type);
           const patch = (change: Partial<MultiStep>, immediate = true) =>
             updateSteps(steps.map((s, i) => i === idx ? { ...s, ...change } : s), immediate);
@@ -1448,25 +1449,7 @@ export function ActionParamsEditor({
               )}
             </Surface>
           );
-        })}
-
-        <Button
-          type="button"
-          variant="neutral"
-          size="sm"
-          leftIcon={<Plus size={14} />}
-          onClick={() =>
-            updateSteps([...steps, { type: 'hotkey', params: { keys: '' }, delay_ms: 200 }], true)
-          }
-        >
-          Add Step
-        </Button>
-        {mode === 'sequence' && (
-          <Button size="sm" variant="ghost" onClick={() =>
-            updateSteps([...steps, { type: 'delay', params: {}, delay_ms: 1000 }], true)}>
-            Add Wait
-          </Button>
-        )}
+        }} />
       </div>
     );
   }

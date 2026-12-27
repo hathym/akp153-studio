@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import re
 from datetime import datetime
 import json
 import sys
@@ -15,7 +16,7 @@ from typing import Any, Optional
 
 import psutil
 
-from . import automation, config_store, shortcuts
+from . import automation, config_store, profile_package, shortcuts
 from .support import StudioSupport
 from .actions import execute_action, get_foreground_process_name, send_hotkey_down, send_hotkey_up
 from .audio_ctrl import get_master_audio_peak
@@ -679,6 +680,34 @@ class StudioEngine:
         self.render_all(force_hw=True)
         self._broadcast("state", self.get_full_state())
 
+    def locate_slot(self, profile_id: str, page_id: str, folders: list[int], key: int) -> None:
+        """Validate the entire address before switching the visible deck once."""
+        with self._lock:
+            profile = next((p for p in self.config["profiles"] if p["id"] == profile_id), None)
+            pages = profile["pages"] if profile else []
+            index = next((i for i, p in enumerate(pages) if p["id"] == page_id), None)
+            stale = "That key is no longer available. Refresh Studio and search again."
+            if index is None:
+                raise StaleSlotError(stale)
+            slots = pages[index].get("slots", {})
+            for parent in folders:
+                slot = slots.get(str(parent)) or {}
+                if (slot.get("action") or {}).get("type") != "folder":
+                    raise StaleSlotError(stale)
+                slots = slot.get("folder_slots") or {}
+            if not slots.get(str(key)):
+                raise StaleSlotError(stale)
+            if self.config["active_profile_id"] != profile_id:
+                candidate = {**self.config, "active_profile_id": profile_id}
+                self._save_config_unlocked(candidate)
+                self.config = candidate
+            self.page_indices[profile_id] = index
+            self.folder_stack = list(folders)
+            self._manual_profile_until = time.monotonic() + 8.0
+        self.plugins.sync_visible_slots(self.get_active_slots_dict())
+        self.render_all(force_hw=True)
+        self._broadcast("state", self.get_full_state())
+
     def set_page(self, page_index: int) -> int:
         with self._lock:
             prof = self.get_active_profile()
@@ -790,6 +819,67 @@ class StudioEngine:
         self.plugins.sync_visible_slots(self.get_active_slots_dict())
         self.render_slot(src_key, force_hw=True)
         self.render_slot(dst_key, force_hw=True)
+        self._broadcast("state", self.get_full_state())
+
+    def duplicate_profile(self, pid):
+        with self._lock:
+            profiles = self.config["profiles"]
+            original = next((p for p in profiles if p["id"] == pid), None)
+            if original is None:
+                raise ValueError("Profile no longer exists.")
+            clone = profile_package.duplicate(original, {p["name"] for p in profiles})
+            candidate = {**self.config, "profiles": [*profiles, clone]}
+            self._save_config_unlocked(candidate)
+            self.config = candidate
+        self._broadcast("state", self.get_full_state())
+        return {"id": clone["id"], "name": clone["name"]}
+
+    def bulk_edit(self, body):
+        """Apply one patch to configured keys on the visible surface, or none."""
+        if not isinstance(body, dict):
+            raise ValueError("Invalid edit.")
+        keys, style, source = body.get("keys"), body.get("style", {}), body.get("source")
+        if (not isinstance(keys, list) or not keys or len(keys) > KEY_COUNT
+                or any(type(k) is not int or not 0 <= k < KEY_COUNT for k in keys)
+                or len(set(keys)) != len(keys)):
+            raise ValueError("Select distinct keys on this page.")
+        if not isinstance(style, dict) or (not style and source is None):
+            raise ValueError("Choose at least one change.")
+        for field, value in style.items():
+            if field == "border" and type(value) is bool:
+                continue
+            if field in ("bg", "bg2", "accent", "fg") and isinstance(value, str) and re.fullmatch(r"#[a-fA-F0-9]{6}", value):
+                continue
+            raise ValueError("Invalid style setting.")
+        with self._lock:
+            slots = self.get_active_slots_dict()
+            target = {"profile": self.get_active_profile()["id"], "page": self.get_active_page()["id"],
+                      "folders": self.folder_stack}
+            if body.get("target") != target or any(str(k) not in slots for k in keys):
+                raise StaleSlotError("Deck changed. Reopen Bulk edit.")
+            if source is not None:
+                if type(source) is not int or str(source) not in slots or source in keys:
+                    raise ValueError("Choose a separate source key.")
+                if any(slots[str(k)]["action"]["type"] == "folder" for k in [source, *keys]):
+                    raise ValueError("Folder actions cannot be copied or replaced.")
+            updated = copy.deepcopy(slots)
+            for k in keys:
+                slot = updated[str(k)]
+                slot.setdefault("style", {}).update(style)
+                if source is not None:
+                    slot["action"] = profile_package.copy_action(slots[str(source)]["action"])
+            config_store.check_slots(updated)
+            if updated == slots:
+                raise ValueError("The selected keys already match these settings.")
+            original = slots.copy()
+            slots.update(updated)
+            try:
+                self._save_config_unlocked(self.config)
+            except Exception:
+                slots.update(original)
+                raise
+        self.plugins.sync_visible_slots(self.get_active_slots_dict())
+        self.render_all(force_hw=True)
         self._broadcast("state", self.get_full_state())
 
     def create_profile(self, name: str, app_match: str = "") -> dict[str, Any]:

@@ -620,7 +620,16 @@ def _gh_download_existing_checksums(gh: str, tag: str, repo: str = "") -> str:
 
 def default_release_notes(version: str) -> str:
     changes = ""
-    if version == "1.5.0":
+    if version == "1.6.0":
+        changes = """### Find keys across your deck
+
+- Open Find keys from the toolbar, command palette or Ctrl+Shift+F.
+- Search titles, shortcuts, action types and folder paths across profiles.
+- Filter by long press, two-state keys, folders or shortcuts.
+- Jump directly to a key in the editor without triggering its action.
+
+"""
+    elif version == "1.5.0":
         changes = """### First run and diagnostics
 
 - Try a simulated deck and choose a starter profile in the setup wizard.

@@ -65,6 +65,28 @@ def _prepare(profile, importing=False, plugins=None):
                     yield style
 
 
+def duplicate(profile, names):
+    """Reuse the package identity remapping without exporting or copying assets."""
+    result = copy.deepcopy(profile)
+    list(_prepare(result, importing=True))
+    base = profile["name"] + " (copy)"
+    name = base
+    number = 2
+    while name in names:
+        name = f"{base} {number}"
+        number += 1
+    result["name"] = name
+    return result
+
+
+def copy_action(action):
+    result = copy.deepcopy(action)
+    for child in _actions(result):
+        if child["type"] == "elgato_plugin":
+            child.setdefault("params", {})["context_id"] = new_id("ctx")
+    return result
+
+
 def _extension(data):
     try:
         with Image.open(io.BytesIO(data), formats=list(EXTENSIONS)) as image:

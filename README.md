@@ -6,7 +6,11 @@ Turn an **Ajazz AKP153, AKP153E, AKP153R or Mirabox HSV293** into a control pane
 
 ![Studio workspace showing the deck, key editor and live widgets](docs/screenshots/studio-main.png)
 
-## What's new in the 1.5.0 source build
+## What's new in the 1.6.0 source build
+
+Press **Ctrl+Shift+F** or choose **Find keys** in the toolbar to [search across profiles, pages and nested folders](docs/workspace-and-deck.md#find-keys). Filter by shortcut, long press, two-state key or folder. Selecting a result switches the live deck to its location and selects the key for editing without triggering it.
+
+## What's new in 1.5.0
 
 Try three practice keys without a deck, choose a starter profile and check USB or integration issues in **Settings > General > Setup, diagnostics and Studio updates**. [Learn how setup and optional update checks work](docs/getting-started.md#first-launch-in-150).
 

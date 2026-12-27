@@ -15,6 +15,8 @@ import type {
   PluginPiBootstrap,
   PluginsState,
   SlotConfig,
+  MultiStep,
+  SlotStyle,
   StudioConfig,
   StudioState,
   SupportStatus,
@@ -87,6 +89,17 @@ export const studioApi = {
 
   putSlot: (key: number, slot: SlotConfig, target: SlotTarget) =>
     request<{ ok: boolean }>(`/api/slots/${key}`, 'PUT', { slot, target }),
+
+  duplicateProfile: (pid: string) =>
+    request<{ id: string; name: string }>(`/api/profiles/${encodeURIComponent(pid)}/duplicate`, 'POST'),
+  bulkEdit: (target: SlotTarget, keys: number[], style: Partial<SlotStyle>, source?: number) =>
+    request<{ ok: boolean }>('/api/slots/bulk', 'POST', { target, keys, style, source }),
+  previewSteps: (mode: string, steps: MultiStep[], selected: number) =>
+    request<{ timeline: { step: number; at: number; action: string; status: string }[]; wait: number }>(
+      '/api/workflows/preview', 'POST', { params: { mode, steps }, selected }),
+
+  locateSlot: (target: SlotTarget, key: number) =>
+    request<StudioState>('/api/slots/locate', 'POST', { ...target, key }),
 
   deleteSlot: (key: number) =>
     request<{ ok: boolean }>(`/api/slots/${key}`, 'DELETE'),

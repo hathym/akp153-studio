@@ -10,6 +10,8 @@ import { PagesBar } from './components/PagesBar';
 import { ProfileManagerDialog } from './components/ProfileManagerDialog';
 import { SettingsDialog, type SettingsTab } from './components/SettingsDialog';
 import { SlotInspector } from './components/SlotInspector';
+import { BulkEdit } from './components/BulkEdit';
+import { KeyFinder } from './components/KeyFinder';
 import { StudioCommandPalette } from './components/StudioCommandPalette';
 import { SupportCenter, type SupportView } from './components/SupportCenter';
 import { StudioHeader } from './components/StudioHeader';
@@ -53,6 +55,7 @@ export function App() {
     activePage,
     activeSlots,
     selectedKey,
+    locateKey,
     selectKey,
     updateSlot,
     setBrightnessOptimistic,
@@ -65,6 +68,16 @@ export function App() {
   const [profilesOpen, setProfilesOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('general');
+  const [bulkTarget, setBulkTarget] = useState<import('./api/studioApi').SlotTarget>();
+  useEffect(() => {
+    if (bulkTarget && state && (bulkTarget.profile !== state.active_profile_id ||
+      bulkTarget.page !== state.active_page_id || String(bulkTarget.folders) !== String(state.folder_path))) {
+      setBulkTarget(undefined);
+      notify('Deck changed. Reopen Bulk edit on the new page.', 'neutral');
+    }
+  }, [bulkTarget, state, notify]);
+
+  const [finderOpen, setFinderOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [aiStudioOpen, setAiStudioOpen] = useState(false);
@@ -84,6 +97,16 @@ export function App() {
     setUndoStack((prev) => [...prev.slice(-29), snap]);
     setRedoStack([]);
   }, [state]);
+
+  // Read the persisted snapshot after pending folder edits have reached the server.
+  const creatorChange = async <T,>(change: () => Promise<T>) => {
+    await saves.flush();
+    const before = await studioApi.getState();
+    const result = await change();
+    setUndoStack(prev => [...prev.slice(-29), before.config]);
+    setRedoStack([]);
+    return result;
+  };
 
   const handleUndo = useCallback(async () => {
     if (!state?.config || undoStack.length === 0) return;
@@ -177,6 +200,7 @@ export function App() {
   // Global keyboard shortcuts: Ctrl+K, Ctrl+Z/Y, Ctrl+C/V, Arrow deck navigation, Enter, Delete
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (finderOpen || bulkTarget || (e.target instanceof Element && e.target.closest('.workflow-editor'))) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setCommandOpen((o) => !o);
@@ -184,6 +208,12 @@ export function App() {
       }
 
       if (supportView || companionMode || profilesOpen || settingsOpen || commandOpen || aiStudioOpen || isTypingTarget(e.target)) {
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setFinderOpen(true);
         return;
       }
 
@@ -252,6 +282,8 @@ export function App() {
     supportView,
     profilesOpen,
     settingsOpen,
+    bulkTarget,
+    finderOpen,
     commandOpen,
     aiStudioOpen,
     selectedKey,
@@ -505,6 +537,7 @@ export function App() {
           setSettingsTab('general');
           setSettingsOpen(true);
         }}
+        onFindKeys={() => setFinderOpen(true)}
         onOpenCommand={() => setCommandOpen(true)}
         canUndo={undoStack.length > 0}
         canRedo={redoStack.length > 0}
@@ -522,6 +555,7 @@ export function App() {
       <main className="studio-workspace">
         <section className="studio-stage">
           <PagesBar
+            onBulkEdit={() => setBulkTarget({ profile: activeProfile.id, page: activePage.id, folders: state.folder_path })}
             pages={activeProfile.pages}
             activePageIndex={state.active_page_index}
             onActivatePage={(idx) => {
@@ -669,6 +703,10 @@ export function App() {
           await studioApi.updateProfile(pid, patch);
           notify('Updated profile');
         }}
+        onDuplicateProfile={async pid => {
+          const copy = await creatorChange(() => studioApi.duplicateProfile(pid));
+          notify(`Created ${copy.name} without auto-switch rules or shortcuts`);
+        }}
         onDeleteProfile={async (pid) => {
           pushUndoSnapshot();
           await studioApi.deleteProfile(pid);
@@ -700,7 +738,18 @@ export function App() {
         onImportConfig={handleImportConfig}
       />
 
+      {bulkTarget && <BulkEdit
+        slots={activeSlots}
+        title={[activeProfile.name, activePage.name, ...(state.folder_breadcrumbs || []).slice(1).map(c => c.name)].join(' / ')}
+        close={() => setBulkTarget(undefined)}
+        apply={async (keys, style, source) => {
+          await creatorChange(() => studioApi.bulkEdit(bulkTarget, keys, style, source));
+          notify(`Updated ${keys.length} keys`);
+        }} />}
+      {finderOpen && <KeyFinder profiles={state.config.profiles} active={activeProfile.id}
+        actions={state.meta?.action_types || []} locate={locateKey} close={() => setFinderOpen(false)} />}
       <StudioCommandPalette
+        onFindKeys={() => { setCommandOpen(false); setFinderOpen(true); }}
         open={commandOpen}
         onOpenChange={setCommandOpen}
         profiles={state.config.profiles}

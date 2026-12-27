@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SlotSaves, type Failure } from './slotSaves';
-import { getCompanionToken, registerEditFlush, studioApi } from '../api/studioApi';
+import { type SlotTarget, getCompanionToken, registerEditFlush, studioApi } from '../api/studioApi';
 import type {
   DeckPage,
   DeckProfile,
@@ -227,6 +227,15 @@ export function useStudioState(onRemoteToast?: (title: string, tone?: string) =>
     activePage,
     activeSlots,
     selectedKey,
+    locateKey: async (target: SlotTarget, key: number) => {
+      const next = await studioApi.locateSlot(target, key);
+      setState(next);
+      if (next.active_profile_id !== target.profile || next.active_page_id !== target.page ||
+          next.folder_path.join('/') !== target.folders.join('/') || !next.active_slots?.[String(key)]) {
+        throw new Error('Deck changed. Search again.');
+      }
+      setSelectedKey(key);
+    },
     selectKey,
     updateSlot,
     setBrightnessOptimistic,

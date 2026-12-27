@@ -27,7 +27,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from .audio_ctrl import list_audio_sessions, list_playback_devices
 from .driver import KEY_COUNT
-from . import config_store, profile_package, support
+from . import automation, config_store, profile_package, support
 from .engine import StaleSlotError, StudioEngine
 from .llm_ctrl import (
     auto_style_slots,
@@ -241,6 +241,47 @@ async def api_delete_slot(request: Request) -> JSONResponse:
         return JSONResponse({"error": "Invalid slot key"}, status_code=400)
     engine.update_slot(key, None)
     return JSONResponse({"ok": True})
+
+
+async def api_creator(request: Request) -> JSONResponse:
+    try:
+        if "pid" in request.path_params:
+            return JSONResponse(engine.duplicate_profile(request.path_params["pid"]))
+        body = await request.json()
+        if request.url.path == "/api/workflows/preview":
+            if not isinstance(body, dict) or not isinstance(body.get("params"), dict):
+                raise ValueError("Invalid workflow.")
+            config_store.check_slots({"0": {"action": {"type": "multi", "params": body["params"]}}})
+            return JSONResponse(automation.preview_steps(body["params"], engine, body.get("selected", 0)))
+        engine.bulk_edit(body)
+        return JSONResponse({"ok": True})
+    except StaleSlotError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=409)
+    except (ValueError, RecursionError) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    except OSError:
+        return JSONResponse({"error": "Could not save changes. Check disk space and permissions."}, status_code=500)
+
+
+async def api_locate_slot(request: Request) -> JSONResponse:
+    try:
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise ValueError
+        profile, page = body.get("profile"), body.get("page")
+        folders, key = body.get("folders"), body.get("key")
+        if not isinstance(profile, str) or not isinstance(page, str) or not isinstance(folders, list):
+            raise ValueError
+        if any(type(k) is not int or not 0 <= k < KEY_COUNT for k in [*folders, key]):
+            raise ValueError
+        engine.locate_slot(profile, page, folders, key)
+    except StaleSlotError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=409)
+    except (ValueError, RecursionError):
+        return JSONResponse({"error": "Invalid key address."}, status_code=400)
+    except OSError:
+        return JSONResponse({"error": "Cannot save the active profile. Check disk space and permissions."}, status_code=500)
+    return await api_state(request)
 
 
 async def api_swap_slots(request: Request) -> JSONResponse:
@@ -864,6 +905,10 @@ routes = [
     Route("/api/support/updates", api_updates, methods=["POST"]),
     Route("/api/diagnostics", api_diagnostics, methods=["GET"]),
     Route("/api/state", api_state, methods=["GET"]),
+    Route("/api/profiles/{pid}/duplicate", api_creator, methods=["POST"]),
+    Route("/api/slots/bulk", api_creator, methods=["POST"]),
+    Route("/api/workflows/preview", api_creator, methods=["POST"]),
+    Route("/api/slots/locate", api_locate_slot, methods=["POST"]),
     Route("/api/slots/swap", api_swap_slots, methods=["POST"]),
     Route("/api/slots/{key:int}", api_put_slot, methods=["PUT"]),
     Route("/api/slots/{key:int}", api_delete_slot, methods=["DELETE"]),

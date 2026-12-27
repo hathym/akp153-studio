@@ -1,5 +1,6 @@
 import {
   Check,
+  Search,
   Command,
   Cpu,
   ExternalLink,
@@ -43,6 +44,7 @@ interface StudioHeaderProps {
   onBrightnessChange: (value: number) => void;
   onToggleSleep: () => void;
   onOpenSettings: () => void;
+  onFindKeys: () => void;
   onOpenCommand: () => void;
   canUndo: boolean;
   canRedo: boolean;
@@ -66,6 +68,7 @@ export function StudioHeader({
   onBrightnessChange,
   onToggleSleep,
   onOpenSettings,
+  onFindKeys,
   onOpenCommand,
   canUndo,
   canRedo,
@@ -337,6 +340,12 @@ export function StudioHeader({
             onClick={onOpenCompanion}
           >
             <Smartphone size={15} />
+          </IconButton>
+        </Tooltip>
+
+        <Tooltip content="Find keys (Ctrl+Shift+F)" side="bottom">
+          <IconButton variant="neutral" size="sm" aria-label="Find keys" onClick={onFindKeys}>
+            <Search size={15} />
           </IconButton>
         </Tooltip>
 

@@ -29,6 +29,7 @@ interface ProfileManagerDialogProps {
   onCreateProfile: (name: string, appMatch: string) => Promise<void>;
   onCreateFromTemplate: (templateId: string) => Promise<void>;
   onUpdateProfile: (pid: string, patch: { name?: string; app_match?: string }) => Promise<void>;
+  onDuplicateProfile: (pid: string) => Promise<void>;
   onDeleteProfile: (pid: string) => Promise<void>;
   onActivateProfile: (pid: string) => Promise<void>;
 }
@@ -170,6 +171,7 @@ export function ProfileManagerDialog({
   onCreateProfile,
   onCreateFromTemplate,
   onUpdateProfile,
+  onDuplicateProfile,
   onDeleteProfile,
   onActivateProfile,
 }: ProfileManagerDialogProps) {
@@ -298,6 +300,13 @@ export function ProfileManagerDialog({
                   setMessage('');
                   void studioApi.exportProfile(p.id, p.name).catch((err) => setMessage(err.message));
                 }}>Export</Button>
+              <Button size="sm" variant="ghost" aria-label={`Duplicate ${p.name}`} disabled={busy}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setBusy(true);
+                  setMessage('');
+                  void onDuplicateProfile(p.id).catch(err => setMessage(err.message)).finally(() => setBusy(false));
+                }}>Duplicate</Button>
               <DeleteProfilePopover
                 profile={p}
                 disabled={profiles.length <= 1}
@@ -308,7 +317,7 @@ export function ProfileManagerDialog({
         },
       },
     ],
-    [activeProfileId, profiles.length, onActivateProfile, onDeleteProfile, onUpdateProfile],
+    [activeProfileId, busy, onDuplicateProfile, profiles.length, onActivateProfile, onDeleteProfile, onUpdateProfile],
   );
 
   return (

@@ -107,6 +107,54 @@ def matches(rule, engine):
     return (value == expected) == (op == "equals")
 
 
+def preview_steps(params, engine, selected=0):
+    """Simulate decisions and waits without dispatching actions or advancing cycles."""
+    from types import SimpleNamespace
+
+    mode = params.get("mode", "sequence")
+    steps = params.get("steps", [])
+    if mode not in ("sequence", "cycle", "random") or not steps:
+        raise ValueError("Add a step and choose an execution mode.")
+    if type(selected) is not int or not 0 <= selected < len(steps):
+        raise ValueError("Choose a step to preview.")
+    tally = engine.obs_tally.get_state()
+    simulated = SimpleNamespace(variables=dict(engine.variables),
+                                obs_tally=SimpleNamespace(get_state=lambda: tally))
+    timeline = []
+    elapsed = 0
+    for i, step in enumerate(steps):
+        if mode != "sequence" and i != selected:
+            continue
+        row = {"step": i + 1, "at": elapsed, "action": step["type"], "status": "Planned"}
+        timeline.append(row)
+        try:
+            allowed = matches(step, simulated)
+            if not allowed:
+                row["status"] = "OBS disconnected" if allowed is None else "Skipped"
+                continue
+            action = step
+            if step["type"] == "if_else":
+                rule = step.get("params", {})
+                matched = matches(rule, simulated)
+                if rule.get("condition", "always") == "always" or matched is None:
+                    row["status"] = "Choose a condition" if matched else "OBS disconnected"
+                    action = {"type": "none"}
+                else:
+                    branch = "then" if matched else "else"
+                    action = rule.get(branch) or {"type": "none"}
+                    row["status"] = branch.title()
+                row["action"] = action["type"]
+            if action["type"] == "variable":
+                simulated.variables = changed(simulated.variables, action.get("params", {}))
+        except ValueError as exc:
+            row["status"] = f"Error: {exc}"
+            if mode != "sequence" or not step.get("continue_on_error"):
+                break
+        if mode == "sequence" or step["type"] == "delay":
+            elapsed += step.get("delay_ms", 0)
+    return {"timeline": timeline, "wait": elapsed}
+
+
 def check_schedules(profiles):
     occupied = set()
     for profile in profiles:

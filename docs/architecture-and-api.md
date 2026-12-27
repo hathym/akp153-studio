@@ -196,6 +196,10 @@ Send the profile's existing `schedules` as `previous` and the complete replaceme
 
 ---
 
+### Key navigation (1.6.0)
+
+The local editor calls `POST /api/slots/locate` with a profile ID, page ID, ordered folder key indices and a zero-based key index. For example, `{"profile":"work","page":"home","folders":[3,5],"key":7}` selects key 7 inside folders 3 and 5. Use `[]` for the page root. The response contains the updated Studio state. Invalid addresses return HTTP 400. A missing destination returns HTTP 409 before any profile change.
+
 ### Local setup and diagnostics (1.5.0)
 
 The following routes require a local client. Setup and update preferences are saved in `studio_support.json` in the data directory.

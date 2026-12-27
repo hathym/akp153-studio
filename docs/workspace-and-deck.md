@@ -35,6 +35,16 @@ AKP153 Studio is designed around a live, tactile mirror of your physical macro d
 
 ---
 
+## Find keys
+
+Click the magnifying glass in the toolbar, choose **Find keys** from the command palette or press **Ctrl+Shift+F** (**Cmd+Shift+F** on macOS) outside a text field.
+
+- Search for words in any order. For example, `audio mic` matches a key titled Mic inside an Audio folder. Studio also searches subtitles, enabled alternate titles, action names, shortcuts, profiles and page names.
+- Choose **Current profile only** to narrow the results. Use the feature menu to show **Shortcuts**, **Long press**, **Two-state** or **Folders**.
+- Check the path and key position before selecting a result. Press **Enter** in the search field to open the first match. Press **Escape** to cancel.
+
+Opening a result changes the live deck's profile, page and folder, then selects the key in the inspector. It does not press the key. Choosing a folder key selects the folder itself for editing. Searching stays local and excludes action parameters such as scripts and webhook URLs.
+
 ## Action Library & Light (Milk) Theme
 
 Click **Library** in the top bar to slide open the searchable **Action Library Drawer**, containing 27 ready-to-use preset cards organized into **AI**, **Widgets**, **Audio & Media**, **OBS Studio**, and **Deck & System**.
@@ -174,6 +184,7 @@ Press **`Ctrl+K`** anywhere in AKP153 Studio (or click the **⌘** button in the
 | `Delete` | Clear the selected slot |
 | `Ctrl + C` | Copy the selected slot to the cross-page Studio clipboard |
 | `Ctrl + V` | Paste the copied slot onto the selected key (works across pages and profiles!) |
+| `Ctrl + Shift + F` | Find keys across profiles, pages and folders |
 | `Ctrl + Z` | Undo the last deck / profile / page change (up to 30 snapshots) |
 | `Ctrl + Y` or `Ctrl + Shift + Z` | Redo an undone change |
 | `Ctrl` / `Alt` + Drag key | Duplicate a key instead of swapping |
