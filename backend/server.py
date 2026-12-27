@@ -35,6 +35,7 @@ from .llm_ctrl import (
 from .models import ACTION_TYPES, redact_config_secrets
 from .obs_ctrl import get_obs_info
 from .paths import get_bundle_dir, get_data_dir
+from .plugins.catalog import download_openaction_plugin, search_openaction_catalog
 from .renderer import BUILTIN_ICONS
 from .templates import PROFILE_TEMPLATES
 
@@ -54,6 +55,7 @@ def set_studio_url(url: str) -> None:
 
 MAX_ICON_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
 MAX_PACK_UPLOAD_BYTES = 50 * 1024 * 1024  # 50 MB
+MAX_PLUGIN_UPLOAD_BYTES = 100 * 1024 * 1024  # 100 MB
 
 # Companion routes allowed for authenticated non-localhost (LAN) clients.
 # All admin, config mutation, LLM, upload, and script-editing routes are strictly localhost-only.
@@ -133,8 +135,10 @@ def _meta_payload() -> dict:
 @asynccontextmanager
 async def lifespan(_app: Starlette):
     engine.attach_loop(asyncio.get_running_loop())
+    await engine.plugins.start_async()
     engine.start()
     yield
+    await engine.plugins.stop_async()
     engine.stop()
 
 
@@ -145,12 +149,21 @@ async def index_page(_request: Request) -> Response:
     )
 
 
+def _redact_state_for_lan(state: dict) -> None:
+    if isinstance(state.get("config"), dict):
+        state["config"] = redact_config_secrets(state["config"])
+    if isinstance(state.get("plugins_state"), dict):
+        rt = state["plugins_state"].get("runtime")
+        if isinstance(rt, dict):
+            rt["ws_port"] = 0
+
+
 async def api_state(request: Request) -> JSONResponse:
     state = engine.get_full_state()
     state["meta"] = _meta_payload()
     client_host = request.client.host if request.client else None
-    if not _is_localhost(client_host) and isinstance(state.get("config"), dict):
-        state["config"] = redact_config_secrets(state["config"])
+    if not _is_localhost(client_host):
+        _redact_state_for_lan(state)
     return JSONResponse(state)
 
 
@@ -483,6 +496,195 @@ async def serve_pack_icon(request: Request) -> Response:
     return FileResponse(fp)
 
 
+# --- Elgato Stream Deck Plugin Endpoints (strictly localhost-only via LanSecurityMiddleware) ---
+async def api_list_plugins(_request: Request) -> JSONResponse:
+    return JSONResponse(engine.plugins.list_plugins_state())
+
+
+async def api_import_plugin(request: Request) -> JSONResponse:
+    form = await request.form()
+    upload = form.get("file")
+    if upload is None or not hasattr(upload, "filename"):
+        return JSONResponse({"error": "No .streamDeckPlugin / .zip file uploaded"}, status_code=400)
+    raw = await upload.read()
+    if len(raw) > MAX_PLUGIN_UPLOAD_BYTES:
+        return JSONResponse({"error": "Plugin archive exceeds 100 MB size limit"}, status_code=413)
+    try:
+        plugin = await asyncio.to_thread(
+            engine.plugins.import_archive,
+            upload.filename or "plugin.streamDeckPlugin",
+            raw,
+        )
+    except Exception as exc:
+        return JSONResponse({"error": f"Invalid plugin archive: {exc}"}, status_code=400)
+    engine._broadcast("state", engine.get_full_state())
+    return JSONResponse({"ok": True, "plugin": plugin})
+
+
+async def api_scan_external_plugins(_request: Request) -> JSONResponse:
+    items = await asyncio.to_thread(engine.plugins.installer.scan_external_plugins)
+    return JSONResponse({"plugins": items})
+
+
+async def api_import_local_plugin(request: Request) -> JSONResponse:
+    body = await request.json()
+    target_path = str(body.get("path") or "").strip()
+    if not target_path:
+        return JSONResponse({"error": "Plugin path is required"}, status_code=400)
+    # Only permit importing paths actually discovered in known external plugin directories
+    discovered = await asyncio.to_thread(engine.plugins.installer.scan_external_plugins)
+    allowed = {str(Path(item["path"]).resolve()) for item in discovered}
+    try:
+        resolved = str(Path(target_path).resolve())
+    except Exception:
+        return JSONResponse({"error": "Invalid plugin path"}, status_code=400)
+    if resolved not in allowed:
+        return JSONResponse({"error": "Plugin directory not found in scanned plugin folders"}, status_code=403)
+    try:
+        plugin = await asyncio.to_thread(engine.plugins.import_local_directory, resolved)
+    except Exception as exc:
+        return JSONResponse({"error": f"Failed to import plugin: {exc}"}, status_code=400)
+    engine._broadcast("state", engine.get_full_state())
+    return JSONResponse({"ok": True, "plugin": plugin})
+
+
+async def api_toggle_plugin(request: Request) -> JSONResponse:
+    plugin_id = request.path_params["plugin_id"]
+    body = await request.json() if await request.body() else {}
+    enabled = bool(body.get("enabled", True)) if isinstance(body, dict) else True
+    plugin = await asyncio.to_thread(engine.plugins.enable_plugin, plugin_id, enabled)
+    if not plugin:
+        return JSONResponse({"error": "Plugin not found"}, status_code=404)
+    return JSONResponse({"ok": True, "plugin": plugin})
+
+
+async def api_plugin_auto_start(request: Request) -> JSONResponse:
+    plugin_id = request.path_params["plugin_id"]
+    body = await request.json() if await request.body() else {}
+    auto_start = bool(body.get("auto_start", False)) if isinstance(body, dict) else False
+    plugin = await asyncio.to_thread(engine.plugins.set_auto_start, plugin_id, auto_start)
+    if not plugin:
+        return JSONResponse({"error": "Plugin not found"}, status_code=404)
+    return JSONResponse({"ok": True, "plugin": plugin})
+
+
+async def api_restart_plugin(request: Request) -> JSONResponse:
+    plugin_id = request.path_params["plugin_id"]
+    plugin = await asyncio.to_thread(engine.plugins.restart_plugin, plugin_id)
+    if not plugin:
+        return JSONResponse({"error": "Plugin not found"}, status_code=404)
+    return JSONResponse({"ok": True, "plugin": plugin})
+
+
+async def api_delete_plugin(request: Request) -> JSONResponse:
+    plugin_id = request.path_params["plugin_id"]
+    removed = await asyncio.to_thread(engine.plugins.uninstall_plugin, plugin_id)
+    if not removed:
+        return JSONResponse({"error": "Plugin not found"}, status_code=404)
+    engine._broadcast("state", engine.get_full_state())
+    return JSONResponse({"ok": True})
+
+
+async def api_plugin_logs(request: Request) -> JSONResponse:
+    plugin_id = request.path_params["plugin_id"]
+    return JSONResponse({"logs": engine.plugins.get_plugin_logs(plugin_id)})
+
+
+async def api_refresh_plugin_runtime(_request: Request) -> JSONResponse:
+    node_info = await asyncio.to_thread(engine.plugins.refresh_node_runtime)
+    engine.plugins._broadcast_plugins()
+    return JSONResponse({"ok": True, "node": node_info})
+
+
+async def api_openaction_catalog(request: Request) -> JSONResponse:
+    q = str(request.query_params.get("q") or "")
+    refresh = request.query_params.get("refresh") == "1"
+    installed = {m.uuid for m in engine.plugins.manifests.values()} | set(engine.plugins.manifests.keys())
+    try:
+        items = await asyncio.to_thread(
+            search_openaction_catalog,
+            q,
+            installed_uuids=installed,
+            force_refresh=refresh,
+        )
+        return JSONResponse({"ok": True, "plugins": items, "count": len(items)})
+    except Exception as exc:
+        return JSONResponse({"ok": False, "error": f"Failed to load OpenAction catalog: {exc}", "plugins": []}, status_code=502)
+
+
+async def api_openaction_install(request: Request) -> JSONResponse:
+    body = await request.json()
+    plugin_id = str(body.get("id") or "").strip()
+    if not plugin_id:
+        return JSONResponse({"error": "Catalog plugin id is required"}, status_code=400)
+    try:
+        filename, raw = await asyncio.to_thread(
+            download_openaction_plugin,
+            plugin_id,
+            max_bytes=MAX_PLUGIN_UPLOAD_BYTES,
+        )
+        plugin = await asyncio.to_thread(engine.plugins.import_archive, filename, raw)
+    except Exception as exc:
+        return JSONResponse({"error": f"Install failed: {exc}"}, status_code=400)
+    engine._broadcast("state", engine.get_full_state())
+    return JSONResponse({"ok": True, "plugin": plugin})
+
+
+async def api_plugin_deep_link(request: Request) -> JSONResponse:
+    plugin_id = request.path_params["plugin_id"]
+    body = await request.json() if await request.body() else {}
+    url = str(body.get("url") or "").strip() if isinstance(body, dict) else ""
+    if not url:
+        return JSONResponse({"error": "Deep link url is required"}, status_code=400)
+    ok = await asyncio.to_thread(engine.plugins.send_deep_link, plugin_id, url)
+    if not ok:
+        return JSONResponse({"error": "Plugin not found or not connected"}, status_code=404)
+    return JSONResponse({"ok": True})
+
+
+async def api_plugin_pi_bootstrap(request: Request) -> JSONResponse:
+    plugin_id = request.path_params["plugin_id"]
+    body = await request.json() if await request.body() else {}
+    action_uuid = str(body.get("action_uuid") or "").strip()
+    context_id = str(body.get("context_id") or "").strip()
+    slot_key = int(body.get("slot_key") or 0)
+    settings = body.get("settings") if isinstance(body.get("settings"), dict) else {}
+
+    manifest = engine.plugins.manifests.get(plugin_id)
+    if manifest is None:
+        return JSONResponse({"error": "Plugin not found"}, status_code=404)
+    engine.plugins.ensure_plugin_running(plugin_id)
+    info = engine.plugins.build_info_payload(manifest)
+    action_info = {
+        "action": action_uuid,
+        "context": context_id,
+        "device": engine.plugins._device_id(),
+        "payload": {
+            "controller": "Keypad",
+            "settings": settings,
+            "coordinates": engine.plugins._coords(slot_key),
+            "isInMultiAction": False,
+        },
+    }
+    return JSONResponse({
+        "ok": True,
+        "port": engine.plugins.ws_host.port,
+        "uuid": context_id,
+        "register_event": "registerPropertyInspector",
+        "info": info,
+        "action_info": action_info,
+    })
+
+
+async def serve_plugin_asset(request: Request) -> Response:
+    plugin_id = request.path_params["plugin_id"]
+    rel_path = request.path_params["rel_path"]
+    fp = engine.plugins.installer.resolve_plugin_file(plugin_id, rel_path)
+    if fp is None:
+        return Response(status_code=404)
+    return FileResponse(fp, headers={"Cache-Control": "no-cache"})
+
+
 async def api_export_config(request: Request) -> Response:
     include_secrets = request.query_params.get("include_secrets") == "1"
     cfg = engine.config if include_secrets else redact_config_secrets(engine.config)
@@ -519,8 +721,8 @@ async def ws_endpoint(ws: WebSocket) -> None:
     try:
         state = engine.get_full_state()
         state["meta"] = _meta_payload()
-        if not is_local and isinstance(state.get("config"), dict):
-            state["config"] = redact_config_secrets(state["config"])
+        if not is_local:
+            _redact_state_for_lan(state)
         await ws.send_text(json.dumps({"type": "init", "payload": state}))
         while True:
             await ws.receive_text()
@@ -570,6 +772,21 @@ routes = [
     Route("/api/config/export", api_export_config, methods=["GET"]),
     Route("/api/config/import", api_import_config, methods=["POST"]),
     Route("/api/logs/clear", api_clear_logs, methods=["POST"]),
+    Route("/api/plugins", api_list_plugins, methods=["GET"]),
+    Route("/api/plugins/import", api_import_plugin, methods=["POST"]),
+    Route("/api/plugins/scan-external", api_scan_external_plugins, methods=["GET"]),
+    Route("/api/plugins/import-local", api_import_local_plugin, methods=["POST"]),
+    Route("/api/plugins/catalog", api_openaction_catalog, methods=["GET"]),
+    Route("/api/plugins/catalog/install", api_openaction_install, methods=["POST"]),
+    Route("/api/plugins/runtime/refresh", api_refresh_plugin_runtime, methods=["POST"]),
+    Route("/api/plugins/{plugin_id}/enable", api_toggle_plugin, methods=["POST"]),
+    Route("/api/plugins/{plugin_id}/auto-start", api_plugin_auto_start, methods=["POST"]),
+    Route("/api/plugins/{plugin_id}/restart", api_restart_plugin, methods=["POST"]),
+    Route("/api/plugins/{plugin_id}/logs", api_plugin_logs, methods=["GET"]),
+    Route("/api/plugins/{plugin_id}/deep-link", api_plugin_deep_link, methods=["POST"]),
+    Route("/api/plugins/{plugin_id}/pi-bootstrap", api_plugin_pi_bootstrap, methods=["POST"]),
+    Route("/api/plugins/{plugin_id}", api_delete_plugin, methods=["DELETE"]),
+    Route("/plugins/{plugin_id}/{rel_path:path}", serve_plugin_asset, methods=["GET"]),
     Route("/icon-packs/{pack_id}/{rel_path:path}", serve_pack_icon, methods=["GET"]),
     WebSocketRoute("/ws", ws_endpoint),
     Mount("/icons", app=StaticFiles(directory=str(DATA_DIR / "icons")), name="icons"),

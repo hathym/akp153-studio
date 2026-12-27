@@ -15,6 +15,7 @@ import {
   MousePointerClick,
   Music2,
   PanelTop,
+  Puzzle,
   Radio,
   Send,
   SlidersHorizontal,
@@ -84,6 +85,8 @@ export function ActionTypeIcon({ type, size = 15 }: ActionTypeIconProps) {
       return <Moon size={size} />;
     case 'widget':
       return <Activity size={size} />;
+    case 'elgato_plugin':
+      return <Puzzle size={size} />;
     default:
       return <Eye size={size} />;
   }

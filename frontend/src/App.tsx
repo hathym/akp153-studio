@@ -125,6 +125,12 @@ export function App() {
       if (!clipboardSlot) return;
       pushUndoSnapshot();
       const copy: SlotConfig = JSON.parse(JSON.stringify(clipboardSlot));
+      if (copy.action?.type === 'elgato_plugin') {
+        copy.action.params = {
+          ...(copy.action.params || {}),
+          context_id: `ctx_${Math.random().toString(36).slice(2, 10)}`,
+        };
+      }
       try {
         await updateSlot(key, copy, true);
         selectKey(key);
@@ -310,6 +316,12 @@ export function App() {
   const applyPresetToKey = async (key: number, preset: ActionPresetCard) => {
     pushUndoSnapshot();
     const built = normalizeSlot(preset.slot);
+    if (built.action.type === 'elgato_plugin') {
+      built.action.params = {
+        ...built.action.params,
+        context_id: `ctx_${Math.random().toString(36).slice(2, 10)}`,
+      };
+    }
     try {
       await updateSlot(key, built, true);
       selectKey(key);
@@ -320,6 +332,47 @@ export function App() {
   };
 
   const handleDropPreset = (key: number, presetId: string) => {
+    if (presetId.startsWith('plugin::')) {
+      const parts = presetId.split('::');
+      if (parts.length >= 3) {
+        const pluginId = parts[1];
+        const actionUuid = parts.slice(2).join('::');
+        const plugin = (state.plugins_state?.plugins || []).find((p) => p.id === pluginId);
+        const act = plugin?.actions.find((a) => a.uuid === actionUuid);
+        if (plugin && act) {
+          void applyPresetToKey(key, {
+            id: presetId,
+            category: plugin.category || plugin.name,
+            name: act.name,
+            description: act.tooltip || plugin.name,
+            slot: {
+              action: {
+                type: 'elgato_plugin',
+                params: {
+                  plugin_id: plugin.id,
+                  action_uuid: act.uuid,
+                  state: 0,
+                  settings: {},
+                  use_plugin_visuals: true,
+                },
+              },
+              style: {
+                title: act.name.slice(0, 16),
+                subtitle: '',
+                icon: 'none',
+                image: '',
+                bg: '#131926',
+                bg2: '#0d111b',
+                accent: '#FF784F',
+                fg: '#f8fafc',
+                border: true,
+              },
+            },
+          });
+          return;
+        }
+      }
+    }
     const preset = QUICK_ACTION_PRESETS.find((p) => p.id === presetId);
     if (preset) void applyPresetToKey(key, preset);
   };
@@ -510,8 +563,13 @@ export function App() {
           builtinIcons={state.meta?.builtin_icons || []}
           uploadedIcons={state.icons || []}
           iconPacks={state.icon_packs || []}
+          installedPlugins={state.plugins_state?.plugins || []}
           pages={activeProfile.pages}
           profiles={state.config.profiles}
+          onOpenPluginManager={() => {
+            setSettingsTab('plugins');
+            setSettingsOpen(true);
+          }}
           onUpdateSlot={(next, imm) => {
             if (imm) pushUndoSnapshot();
             void updateSlot(selectedKey, next, imm).catch((e) => notify(e.message, 'danger'));
@@ -529,6 +587,11 @@ export function App() {
       <ActionLibraryDrawer
         open={libraryOpen}
         onOpenChange={setLibraryOpen}
+        installedPlugins={state.plugins_state?.plugins || []}
+        onOpenPluginManager={() => {
+          setSettingsTab('plugins');
+          setSettingsOpen(true);
+        }}
         onApplyToSelected={(preset) => void applyPresetToKey(selectedKey, preset)}
       />
 
@@ -589,6 +652,8 @@ export function App() {
         config={state.config}
         startWithWindows={Boolean(state.start_with_windows)}
         obsTally={state.obs_tally}
+        pluginsState={state.plugins_state}
+        onNotify={notify}
         onOpenCompanion={() => setCompanionMode(true)}
         onUpdateSettings={(patch) => {
           void studioApi.updateSettings(patch).catch((e) => notify(e.message, 'danger'));

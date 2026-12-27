@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>AKP153 Studio — Open-source macro deck software</title>
-  <meta name="description" content="Download AKP153 Studio v1.0.0 to control OBS, run Python scripts and build custom key layouts for Ajazz AKP153 and Mirabox HSV293 decks on Windows, Linux and macOS.">
+  <meta name="description" content="Download AKP153 Studio to control OBS, run OpenAction & Elgato Stream Deck plugins, execute Python scripts, and build custom key layouts for Ajazz AKP153 and Mirabox HSV293 decks on Windows, Linux and macOS.">
   <meta property="og:image" content="screenshots/studio-main.png">
   <link rel="icon" href="deck.svg">
   <link rel="stylesheet" href="landing.css">
@@ -27,12 +27,12 @@
     <section class="hero wrap">
       <div class="intro">
         <h1>AKP153<br>Studio<span>.</span></h1>
-        <p>Open-source software for Ajazz AKP153 and Mirabox HSV293 decks. Switch OBS scenes, mute your mic, or run a Python script with one press.</p>
+        <p>Open-source software for Ajazz AKP153 and Mirabox HSV293 decks. Control OBS, run OpenAction &amp; Elgato plugins, or fire Python scripts with one press.</p>
         <div class="actions">
-          <a class="primary" href="#install">Download v1.0.0 <span>↓</span></a>
+          <a class="primary" href="#install">Download v1.1.0 <span>↓</span></a>
           <a href="https://github.com/hathym/akp153-studio"><b>&lt;/&gt;</b> View source</a>
         </div>
-        <small>Windows &nbsp;·&nbsp; Linux &nbsp;·&nbsp; macOS</small>
+        <small>Windows &nbsp;·&nbsp; Linux &nbsp;·&nbsp; macOS &nbsp;·&nbsp; OpenAction &amp; Elgato Plugins</small>
       </div>
       <div class="demo" aria-label="Interactive deck simulation" role="group">
         <div class="device">
@@ -61,26 +61,26 @@
     <section class="wrap downloads" id="install">
       <div class="setup">
         <div>
-          <h2>Download v1.0.0</h2>
+          <h2>Download v1.1.0</h2>
           <p>These builds include Python. Close the vendor app before starting Studio.</p>
           <div class="release-links">
-            <a href="https://github.com/hathym/akp153-studio/releases/tag/v1.0.0">Release notes ↗</a>
-            <a href="https://github.com/hathym/akp153-studio/releases/download/v1.0.0/SHA256SUMS.txt">SHA256 checksums ↗</a>
+            <a href="https://github.com/hathym/akp153-studio/releases/tag/v1.1.0">Release notes ↗</a>
+            <a href="https://github.com/hathym/akp153-studio/releases/download/v1.1.0/SHA256SUMS.txt">SHA256 checksums ↗</a>
           </div>
         </div>
         <ul class="builds">
           <li>
             <strong>Windows <small>x64</small></strong>
-            <a href="https://github.com/hathym/akp153-studio/releases/download/v1.0.0/AKP153Studio-v1.0.0-windows-x64.exe" aria-label="Download Windows x64 EXE">.exe ↓</a>
+            <a href="https://github.com/hathym/akp153-studio/releases/download/v1.1.0/AKP153Studio-v1.1.0-windows-x64.exe" aria-label="Download Windows x64 EXE">.exe ↓</a>
           </li>
           <li>
             <strong>Linux <small>x64</small></strong>
-            <a href="https://github.com/hathym/akp153-studio/releases/download/v1.0.0/AKP153Studio-v1.0.0-linux-x86_64.AppImage" aria-label="Download Linux x64 AppImage">AppImage ↓</a>
-            <a href="https://github.com/hathym/akp153-studio/releases/download/v1.0.0/AKP153Studio-v1.0.0-linux-x64.tar.gz" aria-label="Download Linux x64 archive">.tar.gz ↓</a>
+            <a href="https://github.com/hathym/akp153-studio/releases/download/v1.1.0/AKP153Studio-v1.1.0-linux-x86_64.AppImage" aria-label="Download Linux x64 AppImage">AppImage ↓</a>
+            <a href="https://github.com/hathym/akp153-studio/releases/download/v1.1.0/AKP153Studio-v1.1.0-linux-x64.tar.gz" aria-label="Download Linux x64 archive">.tar.gz ↓</a>
           </li>
           <li>
             <strong>macOS <small>Apple Silicon</small></strong>
-            <a href="https://github.com/hathym/akp153-studio/releases/download/v1.0.0/AKP153Studio-v1.0.0-macos-arm64.dmg" aria-label="Download macOS Apple Silicon DMG">.dmg ↓</a>
+            <a href="https://github.com/hathym/akp153-studio/releases/download/v1.1.0/AKP153Studio-v1.1.0-macos-arm64.dmg" aria-label="Download macOS Apple Silicon DMG">.dmg ↓</a>
           </li>
         </ul>
       </div>
@@ -127,6 +127,7 @@ python -m venv .venv
       </div>
       <a class="preview" href="screenshots/studio-main.png"><img src="screenshots/studio-main.png" alt="Studio workspace with the deck, key editor and activity console"></a>
       <div class="guides">
+        <a id="plugins" href="https://github.com/hathym/akp153-studio/blob/main/docs/plugins.md">OpenAction &amp; Elgato plugins ↗</a>
         <a id="streaming" href="https://github.com/hathym/akp153-studio/blob/main/docs/obs-and-audio.md">OBS &amp; audio ↗</a>
         <a id="scripting" href="https://github.com/hathym/akp153-studio/blob/main/docs/ai-and-python-sdk.md">Python SDK &amp; AI ↗</a>
         <a href="https://github.com/hathym/akp153-studio/blob/main/docs/widgets-reference.md">Live widgets ↗</a>

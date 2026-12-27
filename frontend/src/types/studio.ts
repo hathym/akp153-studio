@@ -145,6 +145,110 @@ export interface IconPack {
   icons: IconPackItem[];
 }
 
+export interface PluginActionStateDef {
+  image: string;
+  title: string;
+  show_title: boolean;
+  title_color: string;
+  title_alignment: string;
+}
+
+export interface PluginActionDef {
+  uuid: string;
+  name: string;
+  tooltip: string;
+  icon: string;
+  icon_url: string;
+  property_inspector_path: string;
+  controllers: string[];
+  supports_keypad: boolean;
+  visible_in_actions_list: boolean;
+  user_title_enabled: boolean;
+  disable_automatic_states: boolean;
+  states: PluginActionStateDef[];
+}
+
+export interface InstalledPlugin {
+  id: string;
+  uuid: string;
+  name: string;
+  description: string;
+  author: string;
+  version: string;
+  category: string;
+  icon_url: string;
+  sdk_version: number;
+  code_path: string;
+  runtime_kind: 'nodejs' | 'native' | 'html' | 'unsupported' | string;
+  nodejs_version: string;
+  os_platforms: string[];
+  warnings: string[];
+  actions: PluginActionDef[];
+  enabled: boolean;
+  auto_start: boolean;
+  source: string;
+  status: 'stopped' | 'starting' | 'running' | 'crashed' | 'error' | 'unsupported' | string;
+  connected: boolean;
+  pid: number | null;
+  last_error: string;
+}
+
+export interface PluginNodeRuntime {
+  available: boolean;
+  executable: string;
+  version: string;
+  major: number;
+  managed: boolean;
+}
+
+export interface PluginsState {
+  plugins: InstalledPlugin[];
+  runtime: {
+    node: PluginNodeRuntime;
+    svg_supported: boolean;
+    ws_port: number;
+  };
+}
+
+export interface ExternalPluginCandidate {
+  id: string;
+  uuid: string;
+  name: string;
+  author: string;
+  version: string;
+  runtime_kind: string;
+  source: string;
+  path: string;
+  already_installed: boolean;
+  actions_count: number;
+}
+
+export interface PluginLogEntry {
+  ts: string;
+  stream: string;
+  message: string;
+}
+
+export interface PluginPiBootstrap {
+  ok: boolean;
+  port: number;
+  uuid: string;
+  register_event: string;
+  info: Record<string, unknown>;
+  action_info: Record<string, unknown>;
+}
+
+export interface OpenActionCatalogItem {
+  id: string;
+  name: string;
+  author: string;
+  description: string;
+  repository: string;
+  download_url: string;
+  icon_url: string;
+  installed: boolean;
+}
+
 export interface FolderBreadcrumb {
   depth: number;
   name: string;
@@ -212,6 +316,7 @@ export interface StudioState {
   icon_packs?: IconPack[];
   start_with_windows?: boolean;
   obs_tally?: ObsTallyState;
+  plugins_state?: PluginsState;
   meta: StudioMeta;
 }
 

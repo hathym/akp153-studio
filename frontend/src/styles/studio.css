@@ -1369,7 +1369,7 @@
   }
 
   .studio-settings-popup {
-    width: min(620px, 94vw);
+    width: min(680px, 94vw);
   }
 
   .studio-settings-tabs-wrap {
@@ -1379,7 +1379,12 @@
   .studio-settings-tabs {
     width: 100%;
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  .studio-settings-tabs button {
+    white-space: nowrap;
+    padding-inline: 8px;
   }
 
   .studio-settings-body {
@@ -2165,6 +2170,171 @@
   }
 
   /* ── Responsive ── */
+  /* ── Elgato Plugin Property Inspector & Manager ── */
+  .studio-pi-frame-wrap {
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: #2d2d2d;
+  }
+
+  .studio-pi-iframe {
+    display: block;
+    width: 100%;
+    border: none;
+    background: #2d2d2d;
+    color-scheme: dark;
+  }
+
+  .studio-plugin-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .studio-plugin-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+    border-radius: 12px;
+    border: 1px solid var(--mx-color-rim);
+    background: var(--mx-color-surface-elevated, rgba(255, 255, 255, 0.03));
+  }
+
+  .studio-plugin-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .studio-plugin-card-ident {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .studio-plugin-icon-box {
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid var(--mx-color-rim);
+    overflow: hidden;
+  }
+
+  .studio-plugin-icon-box img {
+    width: 24px;
+    height: 24px;
+    object-fit: contain;
+  }
+
+  .studio-plugin-name {
+    font-size: 13px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .studio-plugin-meta {
+    font-size: 11px;
+    color: var(--mx-color-ink-muted);
+    font-weight: 400;
+  }
+
+  .studio-plugin-warn {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: #f59e0b;
+  }
+
+  .studio-plugin-card-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding-top: 4px;
+    border-top: 1px solid var(--mx-color-rim);
+  }
+
+  .studio-plugin-row-compact {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--mx-color-rim);
+  }
+
+  .studio-catalog-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 280px;
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+
+  .studio-catalog-repo-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+    color: var(--mx-color-ink-muted);
+    border: 1px solid var(--mx-color-rim);
+    text-decoration: none;
+  }
+
+  .studio-catalog-repo-link:hover {
+    color: var(--mx-color-ink);
+    border-color: var(--mx-color-accent);
+  }
+
+  .studio-plugin-logs {
+    max-height: 180px;
+    overflow-y: auto;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: #0d1117;
+    color: #e2e8f0;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    line-height: 1.45;
+  }
+
+  .studio-plugin-log-line {
+    display: flex;
+    gap: 6px;
+    word-break: break-word;
+  }
+
+  .studio-plugin-log-line .log-ts {
+    color: #64748b;
+    flex-shrink: 0;
+  }
+
+  .studio-plugin-log-line .log-stream {
+    color: #38bdf8;
+    flex-shrink: 0;
+  }
+
+  .studio-plugin-log-line.stream-stderr .log-stream {
+    color: #f87171;
+  }
+
   @media (max-width: 1120px) {
     .studio-shell {
       height: auto;

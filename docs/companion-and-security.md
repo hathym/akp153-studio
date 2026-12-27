@@ -72,6 +72,7 @@ Even with a valid pairing token, LAN clients are **only** permitted to call thes
 > - Editing, swapping, or deleting slots (`PUT/DELETE /api/slots/*`, `POST /api/slots/swap`) — prevents remote script or shell injection.
 > - Modifying profiles, pages, or Studio settings (`POST/PATCH/DELETE /api/profiles/*`, `/api/pages/*`, `/api/settings`).
 > - Calling AI/LLM generation endpoints (`/api/llm/*`).
+> - Managing, installing, or accessing OpenAction / Elgato plugins (`/api/plugins/*`, `/plugins/*`).
 > - Uploading icons or icon packs (`/api/icons/upload`, `/api/icon-packs/import`).
 > - Exporting or importing configuration JSON (`/api/config/export`, `/api/config/import`).
 
@@ -81,9 +82,14 @@ Even with a valid pairing token, LAN clients are **only** permitted to call thes
 - From **Export JSON** downloads (`/api/config/export`) by default so you can share your deck profiles safely. *(From localhost only, pass `?include_secrets=1` if you explicitly want an unredacted private backup.)*
 - `data/config.json`, `data/icons/`, and `data/icon_packs/` are all `.gitignore`d so personal credentials never enter Git history.
 
-### 5. Upload & Icon Pack Hardening
+### 5. Upload, Icon Pack & Plugin Hardening
 - **Custom Icons:** Strict image extension allow-list (`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.bmp`), sanitized filenames, and a **10 MB** upload cap.
 - **`.sdIconPack` / `.zip` Archives:** **50 MB** upload limit, **20 MB** per-file limit, **100 MB** total uncompressed zip-bomb guard, and canonical `Path.resolve().relative_to()` **Zip-Slip** path traversal protection on both extraction and serving.
+- **OpenAction & Elgato Plugins:**
+  - The plugin WebSocket server binds strictly to loopback (`127.0.0.1` / `::1`) on an ephemeral port, and `plugins_state.runtime.ws_port` is redacted to `0` for non-localhost LAN clients.
+  - `.streamDeckPlugin` / `.openActionPlugin` / `.zip` extraction enforces **100 MB** per-file limits, **250 MB** uncompressed zip-bomb guards, and Zip-Slip path containment.
+  - Built-in OpenAction Marketplace installs only allow HTTPS downloads from verified GitHub hosts for IDs present in the official `OpenActionAPI/plugins` catalog.
+  - Plugin global settings are persisted separately in `data/plugin_global_settings.json` so plugin tokens/credentials are never leaked in `config.json` exports.
 
 ---
 

@@ -31,6 +31,7 @@ import type {
   DeckPage,
   DeckProfile,
   IconPack,
+  InstalledPlugin,
   SlotConfig,
   SlotStyle,
 } from '../types/studio';
@@ -47,8 +48,10 @@ interface SlotInspectorProps {
   builtinIcons: string[];
   uploadedIcons: string[];
   iconPacks: IconPack[];
+  installedPlugins?: InstalledPlugin[];
   pages: DeckPage[];
   profiles: DeckProfile[];
+  onOpenPluginManager?: () => void;
   onUpdateSlot: (nextSlot: SlotConfig, immediate: boolean) => void;
   onTriggerSlot: (isLong?: boolean) => Promise<void>;
   onEnterFolder: () => void;
@@ -90,8 +93,10 @@ export function SlotInspector({
   builtinIcons,
   uploadedIcons,
   iconPacks,
+  installedPlugins = [],
   pages,
   profiles,
+  onOpenPluginManager,
   onUpdateSlot,
   onTriggerSlot,
   onEnterFolder,
@@ -152,6 +157,23 @@ export function SlotInspector({
     } else if (nextType === 'folder' && !nextSlot.style.title) {
       nextSlot.style = { ...nextSlot.style, title: 'Folder', icon: 'folder', accent: '#FFE58F' };
       nextSlot.folder_name = 'Folder';
+    } else if (nextType === 'elgato_plugin') {
+      const firstPlugin = installedPlugins[0];
+      const firstAction = firstPlugin?.actions.find((a) => a.supports_keypad);
+      nextSlot.action = {
+        type: 'elgato_plugin',
+        params: {
+          plugin_id: firstPlugin?.id || '',
+          action_uuid: firstAction?.uuid || '',
+          context_id: `ctx_${Math.random().toString(36).slice(2, 10)}`,
+          state: 0,
+          settings: {},
+          use_plugin_visuals: true,
+        },
+      };
+      if (firstAction && !nextSlot.style.title) {
+        nextSlot.style = { ...nextSlot.style, title: firstAction.name.slice(0, 16) };
+      }
     }
     onUpdateSlot(nextSlot, true);
   };
@@ -293,6 +315,9 @@ export function SlotInspector({
                 action={slot.action}
                 pages={pages}
                 profiles={profiles}
+                selectedKey={selectedKey}
+                installedPlugins={installedPlugins}
+                onOpenPluginManager={onOpenPluginManager}
                 folderName={slot.folder_name}
                 onFolderNameChange={(name) =>
                   onUpdateSlot({ ...slot, folder_name: name }, false)

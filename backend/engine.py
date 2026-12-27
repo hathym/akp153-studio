@@ -20,6 +20,7 @@ from .driver import AKP153Device, KEY_COUNT, SIDE_SLOTS, find_devices
 from .icon_packs import IconPackManager
 from .models import create_default_config, ensure_valid_config, make_slot, new_id, redact_config_secrets
 from .obs_ctrl import ObsTallyMonitor
+from .plugins import PluginManager
 from .renderer import (
     get_wallpaper_slice,
     image_to_data_url,
@@ -53,6 +54,7 @@ class StudioEngine:
             get_obs_cfg=lambda: self.config.get("obs") or {},
             on_change=self._on_obs_tally_change,
         )
+        self.plugins = PluginManager(self, self.data_dir)
 
         self.page_indices: dict[str, int] = {}
         self.folder_stack: list[int] = []  # sequence of slot keys entered from active page
@@ -122,7 +124,17 @@ class StudioEngine:
         if msg_type == "state" and isinstance(payload, dict) and isinstance(payload.get("config"), dict):
             redacted = dict(payload)
             redacted["config"] = redact_config_secrets(payload["config"])
+            if isinstance(redacted.get("plugins_state"), dict):
+                ps = copy.deepcopy(redacted["plugins_state"])
+                if isinstance(ps.get("runtime"), dict):
+                    ps["runtime"]["ws_port"] = 0
+                redacted["plugins_state"] = ps
             remote_text = json.dumps({"type": msg_type, "payload": redacted})
+        elif msg_type == "plugins" and isinstance(payload, dict):
+            ps = copy.deepcopy(payload)
+            if isinstance(ps.get("runtime"), dict):
+                ps["runtime"]["ws_port"] = 0
+            remote_text = json.dumps({"type": msg_type, "payload": ps})
         for ws in list(self._ws_clients):
             try:
                 is_local = self._ws_is_local.get(ws, True)
@@ -224,6 +236,7 @@ class StudioEngine:
                     "folder_back", {}, title="Back", icon="back", accent="#FFE58F"
                 )
                 self._save_config_unlocked(self.config)
+        self.plugins.sync_visible_slots(self.get_active_slots_dict())
         self.render_all(force_hw=True)
         self._broadcast("state", self.get_full_state())
 
@@ -232,6 +245,7 @@ class StudioEngine:
             if not self.folder_stack:
                 return
             self.folder_stack.pop()
+        self.plugins.sync_visible_slots(self.get_active_slots_dict())
         self.render_all(force_hw=True)
         self._broadcast("state", self.get_full_state())
 
@@ -239,6 +253,7 @@ class StudioEngine:
         with self._lock:
             d = max(0, int(depth))
             self.folder_stack = self.folder_stack[:d]
+        self.plugins.sync_visible_slots(self.get_active_slots_dict())
         self.render_all(force_hw=True)
         self._broadcast("state", self.get_full_state())
 
@@ -299,6 +314,7 @@ class StudioEngine:
                 "icon_packs": self.icon_packs.list_packs(),
                 "start_with_windows": get_start_with_windows(),
                 "obs_tally": self.obs_tally.get_state(),
+                "plugins_state": self.plugins.list_plugins_state(),
             }
 
     def _on_obs_tally_change(self) -> None:
@@ -399,6 +415,21 @@ class StudioEngine:
                 widget_data=wdata,
                 pressed=pressed,
                 anim_frame=self._anim_frame,
+            )
+            return (img, True)
+
+        if atype == "elgato_plugin":
+            pvis = self.plugins.get_tile_visual(slot_cfg, size=size * 2)
+            img = render_tile(
+                style,
+                size=size,
+                icons_dir=self.icons_dir,
+                icon_packs=self.icon_packs,
+                toggled=toggled,
+                pressed=pressed,
+                anim_frame=self._anim_frame,
+                has_long_press=bool(slot_cfg.get("long_press_enabled")),
+                plugin_visual=pvis,
             )
             return (img, True)
 
@@ -553,6 +584,7 @@ class StudioEngine:
             if manual:
                 self._manual_profile_until = time.monotonic() + 8.0
             self._save_config_unlocked(self.config)
+        self.plugins.sync_visible_slots(self.get_active_slots_dict())
         self.render_all(force_hw=True)
         self._broadcast("state", self.get_full_state())
 
@@ -563,6 +595,7 @@ class StudioEngine:
             idx = max(0, min(n - 1, int(page_index)))
             self.page_indices[prof["id"]] = idx
             self.folder_stack.clear()
+        self.plugins.sync_visible_slots(self.get_active_slots_dict())
         self.render_all(force_hw=True)
         self._broadcast("state", self.get_full_state())
         return idx
@@ -573,6 +606,7 @@ class StudioEngine:
             idx = (self.get_active_page_index() + 1) % len(prof["pages"])
             self.page_indices[prof["id"]] = idx
             self.folder_stack.clear()
+        self.plugins.sync_visible_slots(self.get_active_slots_dict())
         self.render_all(force_hw=True)
         self._broadcast("state", self.get_full_state())
         return idx
@@ -583,6 +617,7 @@ class StudioEngine:
             idx = (self.get_active_page_index() - 1) % len(prof["pages"])
             self.page_indices[prof["id"]] = idx
             self.folder_stack.clear()
+        self.plugins.sync_visible_slots(self.get_active_slots_dict())
         self.render_all(force_hw=True)
         self._broadcast("state", self.get_full_state())
         return idx
@@ -600,12 +635,23 @@ class StudioEngine:
                     slot_data["folder_slots"] = prev["folder_slots"]
                 slots[str(slot_key)] = slot_data
                 act = slot_data.get("action") or {}
+                if act.get("type") == "elgato_plugin":
+                    ep = act.setdefault("params", {})
+                    if not str(ep.get("context_id") or "").strip():
+                        ep["context_id"] = new_id("ctx")
+                    if not isinstance(ep.get("settings"), dict):
+                        ep["settings"] = {}
+                    ep.setdefault("state", 0)
+                    ep.setdefault("use_plugin_visuals", True)
                 if act.get("type") == "widget" and (act.get("params") or {}).get("kind") == "countdown":
                     self.widgets.sync_countdown_duration(
                         self.slot_uid(slot_key),
                         int((act.get("params") or {}).get("duration_sec") or 300),
                     )
             self._save_config_unlocked(self.config)
+        self.plugins.sync_visible_slots(self.get_active_slots_dict())
+        if slot_data is not None:
+            self.plugins.notify_title_changed(slot_key, slot_data)
         self.render_slot(slot_key, force_hw=True)
         self._broadcast("state", self.get_full_state())
 
@@ -618,6 +664,8 @@ class StudioEngine:
             dst_val = copy.deepcopy(slots.get(str(dst_key)))
             if copy_mode:
                 if src_val is not None:
+                    if (src_val.get("action") or {}).get("type") == "elgato_plugin":
+                        src_val["action"].setdefault("params", {})["context_id"] = new_id("ctx")
                     slots[str(dst_key)] = src_val
                 else:
                     slots.pop(str(dst_key), None)
@@ -631,6 +679,7 @@ class StudioEngine:
                 else:
                     slots.pop(str(src_key), None)
             self._save_config_unlocked(self.config)
+        self.plugins.sync_visible_slots(self.get_active_slots_dict())
         self.render_slot(src_key, force_hw=True)
         self.render_slot(dst_key, force_hw=True)
         self._broadcast("state", self.get_full_state())
@@ -648,6 +697,7 @@ class StudioEngine:
             self.page_indices[prof["id"]] = 0
             self.folder_stack.clear()
             self._save_config_unlocked(self.config)
+        self.plugins.sync_visible_slots(self.get_active_slots_dict())
         self.render_all(force_hw=True)
         self._broadcast("state", self.get_full_state())
         return prof
@@ -660,6 +710,7 @@ class StudioEngine:
             self.page_indices[prof["id"]] = 0
             self.folder_stack.clear()
             self._save_config_unlocked(self.config)
+        self.plugins.sync_visible_slots(self.get_active_slots_dict())
         self.render_all(force_hw=True)
         self._broadcast("state", self.get_full_state())
         return prof
@@ -671,6 +722,7 @@ class StudioEngine:
             self.page_indices[prof["id"]] = 0
             self.folder_stack.clear()
             self._save_config_unlocked(self.config)
+        self.plugins.sync_visible_slots(self.get_active_slots_dict())
         self.render_all(force_hw=True)
         self._broadcast("state", self.get_full_state())
         return prof
@@ -709,6 +761,7 @@ class StudioEngine:
                 self.config["active_profile_id"] = self.config["profiles"][0]["id"]
                 self.folder_stack.clear()
             self._save_config_unlocked(self.config)
+        self.plugins.sync_visible_slots(self.get_active_slots_dict())
         self.render_all(force_hw=True)
         self._broadcast("state", self.get_full_state())
 
@@ -720,6 +773,7 @@ class StudioEngine:
             self.page_indices[prof["id"]] = len(prof["pages"]) - 1
             self.folder_stack.clear()
             self._save_config_unlocked(self.config)
+        self.plugins.sync_visible_slots(self.get_active_slots_dict())
         self.render_all(force_hw=True)
         self._broadcast("state", self.get_full_state())
         return pg
@@ -741,6 +795,7 @@ class StudioEngine:
             self.page_indices[prof["id"]] = min(self.get_active_page_index(), len(prof["pages"]) - 1)
             self.folder_stack.clear()
             self._save_config_unlocked(self.config)
+        self.plugins.sync_visible_slots(self.get_active_slots_dict())
         self.render_all(force_hw=True)
         self._broadcast("state", self.get_full_state())
 
@@ -815,6 +870,7 @@ class StudioEngine:
             self.folder_stack.clear()
             self._save_config_unlocked(self.config)
         self.set_brightness(self.config.get("brightness", 80))
+        self.plugins.sync_visible_slots(self.get_active_slots_dict())
         self.render_all(force_hw=True)
         self._broadcast("state", self.get_full_state())
 
@@ -920,6 +976,22 @@ class StudioEngine:
                 return
 
             act = slot_cfg.get("action") or {}
+            # Elgato Stream Deck plugins receive raw keyDown/keyUp directly (unless explicit long-press override)
+            if act.get("type") == "elgato_plugin" and not (
+                slot_cfg.get("long_press_enabled")
+                and (slot_cfg.get("action_long") or {}).get("type", "none") != "none"
+            ):
+                if self._asleep:
+                    self.toggle_sleep(False)
+                    return
+                self._last_activity = time.monotonic()
+                supports_release = self._device is not None and self._device.info.protocol_version > 2
+                if supports_release:
+                    self.plugins.handle_key_event(key, slot_cfg, is_down=True)
+                else:
+                    self.plugins.trigger_click(key, slot_cfg)
+                return
+
             # Push-to-Talk / Hold Hotkey
             if act.get("type") == "hotkey" and (act.get("params") or {}).get("hold"):
                 try:
@@ -960,6 +1032,16 @@ class StudioEngine:
             self._broadcast("key_event", {"key": key, "pressed": False})
             self.render_slot(key)
 
+            # Release Elgato plugin keyUp if applicable
+            with self._lock:
+                rel_slot = self.get_active_slots_dict().get(str(key))
+            if rel_slot and (rel_slot.get("action") or {}).get("type") == "elgato_plugin" and not (
+                rel_slot.get("long_press_enabled")
+                and (rel_slot.get("action_long") or {}).get("type", "none") != "none"
+            ):
+                self.plugins.handle_key_event(key, rel_slot, is_down=False)
+                return
+
             # Release Push-to-Talk held hotkey if active
             vks = self._held_vks.pop(key, None)
             if vks:
@@ -996,15 +1078,29 @@ class StudioEngine:
 
     def _ticker_loop(self) -> None:
         psutil.cpu_percent(interval=None)
+        tick_n = 0
         while not self._stop_event.is_set():
             self._stop_event.wait(1.0)
             if self._stop_event.is_set():
                 break
+            tick_n += 1
 
             try:
                 self.widgets.sample_telemetry()
             except Exception:
                 pass
+
+            # Poll ApplicationsToMonitor for active Elgato plugins every 2 seconds
+            if tick_n % 2 == 0 and any(m.get_monitored_apps_for_current_os() for m in self.plugins.manifests.values()):
+                try:
+                    names = {
+                        str(p.info["name"]).lower()
+                        for p in psutil.process_iter(["name"])
+                        if p.info and p.info.get("name")
+                    }
+                    self.plugins.check_monitored_apps(names)
+                except Exception:
+                    pass
 
             with self._lock:
                 slots = self.get_active_slots_dict()
@@ -1077,9 +1173,18 @@ class StudioEngine:
     def stop(self) -> None:
         self._stop_event.set()
         self.obs_tally.stop()
+        try:
+            self.plugins.stop()
+        except Exception:
+            pass
         for t in list(self._long_timers.values()):
             t.cancel()
         self._long_timers.clear()
+        cur = threading.current_thread()
+        for t in list(self._threads):
+            if t is not cur and t.is_alive():
+                t.join(timeout=1.0)
+        self._threads.clear()
         dev = self._device
         self._device = None
         if dev is not None:

@@ -56,12 +56,23 @@ flowchart TB
 
 ```text
 akp153-studio/
-├── run.py                  # CLI entrypoint, Uvicorn server, Windows system tray
+├── run.py                  # CLI entrypoint, Uvicorn server, native window & system tray
 ├── start_studio.bat        # Portable Windows launcher (prefers Python 3.13)
+├── stop_studio.bat         # Gracefully stop a running Studio instance on Windows
+├── start_studio.sh         # Portable Linux & macOS launcher
+├── stop_studio.sh          # Gracefully stop a running Studio instance on Linux & macOS
 ├── backend/
-│   ├── driver.py           # Pure-ctypes Windows USB HID driver (Ajazz / Mirabox)
-│   ├── engine.py           # Core state, hardware sync, threads, folder/profile lifecycle
+│   ├── driver.py           # Pure-Python USB HID driver (Windows hid.dll, Linux hidraw, macOS IOKit)
+│   ├── engine.py           # Core state, hardware sync, threads, folder/profile/plugin lifecycle
 │   ├── server.py           # Starlette REST + WebSocket API & LanSecurityMiddleware
+│   ├── plugins/            # OpenAction & Elgato SDK v2/v3 plugin host
+│   │   ├── manifest.py     # manifest.json, CodePaths triples, platform patches & asset resolver
+│   │   ├── installer.py    # Zip-Slip-safe archive extractor, local scanner & global settings store
+│   │   ├── runtime.py      # Node.js detector & supervised subprocess runner
+│   │   ├── ws_host.py      # Dual-stack loopback-only (127.0.0.1 / ::1) plugin WS server
+│   │   ├── svg_render.py   # resvg-py + Pillow data-URI & SVG rasterizer with LRU cache
+│   │   ├── catalog.py      # OpenActionAPI/plugins Marketplace client & GitHub release installer
+│   │   └── manager.py      # Context diffing, keyDown/keyUp routing & live visual state cache
 │   ├── actions.py          # Native Win32 hotkeys, mouse, shell, Python SDK, soundboard
 │   ├── widgets.py          # 18 live telemetry, timers, weather & custom Python widgets
 │   ├── renderer.py         # 2x supersampled Pillow tile, GIF, emoji & wallpaper renderer
@@ -146,6 +157,26 @@ Base URL: `http://127.0.0.1:8765` (localhost-only unless explicitly listed in th
 | `POST` | `/api/logs/clear` | Clear Activity Console log buffer. |
 | `POST` | `/api/open-browser` | Open Studio URL in default system browser. |
 
+### OpenAction & Elgato Plugins (Localhost-Only)
+
+| Method | Endpoint | Description |
+| :---: | :--- | :--- |
+| `GET` | `/api/plugins` | List installed plugins, actions, live status, and Node.js / SVG / loopback WS runtime info. |
+| `POST` | `/api/plugins/import` | Multipart upload `.streamDeckPlugin` / `.openActionPlugin` / `.zip` archive (max 100 MB). |
+| `GET` | `/api/plugins/scan-external` | Scan installed Elgato Stream Deck, Stream Dock AJAZZ, and OpenDeck plugin folders. |
+| `POST` | `/api/plugins/import-local` | Copy a discovered external plugin folder into `data/plugins/`. |
+| `GET` | `/api/plugins/catalog` | Search the official `OpenActionAPI/plugins` Marketplace catalog (`?q=...&refresh=1`). |
+| `POST` | `/api/plugins/catalog/install` | 1-click download and install a plugin by ID from the OpenAction Marketplace (`{"id": "..."}`). |
+| `POST` | `/api/plugins/runtime/refresh` | Re-detect local Node.js runtime version and path. |
+| `POST` | `/api/plugins/{plugin_id}/enable` | Enable or disable a plugin (`{"enabled": true \| false}`). |
+| `POST` | `/api/plugins/{plugin_id}/auto-start` | Toggle launch-on-startup for a plugin (`{"auto_start": true \| false}`). |
+| `POST` | `/api/plugins/{plugin_id}/restart` | Restart a plugin subprocess and clear crash-loop history. |
+| `DELETE` | `/api/plugins/{plugin_id}` | Stop and uninstall a plugin from `data/plugins/`. |
+| `GET` | `/api/plugins/{plugin_id}/logs` | Retrieve captured stdout, stderr, and `logMessage` entries for a plugin. |
+| `POST` | `/api/plugins/{plugin_id}/deep-link` | Dispatch an OpenAction / Stream Deck `didReceiveDeepLink` event (`{"url": "..."}`). |
+| `POST` | `/api/plugins/{plugin_id}/pi-bootstrap` | Fetch Property Inspector `connectOpenActionSocket` / `connectElgatoStreamDeckSocket` handshake parameters. |
+| `GET` | `/plugins/{plugin_id}/{rel_path}` | Serve static plugin icons and Property Inspector HTML/JS/CSS assets (localhost-only). |
+
 ---
 
 ## WebSocket Protocol (`/ws`)
@@ -162,6 +193,7 @@ Connect to `ws://127.0.0.1:8765/ws` (or `ws://<lan-ip>:8765/ws?token=<companion_
 | `log` | New Activity Console entry (`{"ts": "08:40:12", "level": "ok", "message": "..."}`). |
 | `toast` | UI notification toast (`{"title": "...", "tone": "accent" \| "danger"}`). |
 | `obs_tally` | Updated OBS Live Tally state (`connected`, `recording`, `streaming`, `current_scene`, `muted_inputs`, `chapter_count`). |
+| `plugins` | Updated OpenAction & Elgato plugin list, live statuses, and runtime metadata (`ws_port` redacted to `0` over LAN). |
 
 ---
 

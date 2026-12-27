@@ -517,6 +517,7 @@ def render_tile(
     is_folder: bool = False,
     has_long_press: bool = False,
     obs_tally_label: Optional[str] = None,
+    plugin_visual: Optional[dict[str, Any]] = None,
 ) -> Image.Image:
     """Render a button or side-strip tile at 2x supersampling, downsampled to `size`x`size`."""
     scale = 2
@@ -568,6 +569,75 @@ def render_tile(
     icon_name = (style.get("icon") or "none").strip().lower()
     show_border = style.get("border", True)
     cx = S // 2
+
+    # --- Elgato Stream Deck Plugin Tile Mode ---
+    if plugin_visual is not None:
+        pimg = plugin_visual.get("image")
+        if pimg is not None:
+            try:
+                loaded = pimg.convert("RGBA")
+                iw, ih = loaded.size
+                ratio = max(S / max(1, iw), S / max(1, ih))
+                nw, nh = max(1, int(iw * ratio)), max(1, int(ih * ratio))
+                loaded = loaded.resize((nw, nh), Image.Resampling.LANCZOS)
+                left = (nw - S) // 2
+                top = (nh - S) // 2
+                loaded = loaded.crop((left, top, left + S, top + S))
+                img.paste(loaded, (0, 0), loaded)
+            except Exception:
+                pass
+
+        ptitle = str(plugin_visual.get("title") or "") if plugin_visual.get("show_title", True) else ""
+        if ptitle:
+            palign = str(plugin_visual.get("title_alignment") or "bottom").lower()
+            pcolor = _hex_to_rgb(str(plugin_visual.get("title_color") or "#ffffff"), fg)
+            lines = [ln for ln in ptitle.splitlines() if ln.strip()] or [ptitle]
+            lines = lines[:3]
+            max_len = max(len(ln) for ln in lines)
+            f_sz = int(S * (0.165 if max_len <= 7 else (0.135 if max_len <= 11 else 0.11)) * font_mult)
+            if len(lines) > 1:
+                f_sz = max(14, int(f_sz * 0.86))
+            f_p = _get_font(f_sz, bold=True)
+            line_h = int(f_sz * 1.18)
+            total_h = line_h * len(lines)
+            if palign == "top":
+                y_start = int(S * 0.16)
+            elif palign == "middle":
+                y_start = (S - total_h) // 2 + line_h // 2
+            else:
+                y_start = S - int(S * 0.14) - (len(lines) - 1) * line_h
+
+            # Subtle dark backdrop behind text for legibility over bright plugin artwork
+            band_top = max(0, y_start - line_h // 2 - 6)
+            band_bot = min(S, y_start + (len(lines) - 1) * line_h + line_h // 2 + 6)
+            draw.rectangle([0, band_top, S, band_bot], fill=(8, 10, 16, 145))
+            for idx, ln in enumerate(lines):
+                yy = y_start + idx * line_h
+                draw.text((cx + 1, yy + 1), ln, fill=(0, 0, 0, 220), font=f_p, anchor="mm")
+                draw.text((cx, yy), ln, fill=pcolor, font=f_p, anchor="mm")
+
+        if show_border and pressed:
+            draw.rounded_rectangle([5, 5, S - 6, S - 6], radius=22, outline=(*accent, 255), width=6)
+
+        badge = plugin_visual.get("badge")
+        if badge == "alert":
+            # Elgato-style yellow warning triangle with exclamation mark
+            draw.rectangle([0, 0, S, S], fill=(15, 10, 4, 120))
+            tri = [(cx, int(S * 0.18)), (int(S * 0.84), int(S * 0.80)), (int(S * 0.16), int(S * 0.80))]
+            draw.polygon(tri, fill=(245, 158, 11, 245), outline=(254, 243, 199, 255))
+            draw.text((cx, int(S * 0.58)), "!", fill=(20, 16, 8), font=_get_font(int(S * 0.34), bold=True), anchor="mm")
+        elif badge == "ok":
+            # Elgato-style green checkmark circle
+            draw.rectangle([0, 0, S, S], fill=(4, 18, 10, 115))
+            r_ok = int(S * 0.30)
+            draw.ellipse([cx - r_ok, cx - r_ok, cx + r_ok, cx + r_ok], fill=(34, 197, 94, 245))
+            draw.line(
+                [(cx - int(r_ok * 0.45), cx + int(r_ok * 0.02)), (cx - int(r_ok * 0.10), cx + int(r_ok * 0.38)), (cx + int(r_ok * 0.48), cx - int(r_ok * 0.34))],
+                fill=(255, 255, 255, 255),
+                width=max(6, S // 20),
+                joint="curve",
+            )
+        return img.resize((size, size), Image.Resampling.LANCZOS)
 
     # --- Specialized Widget Modes ---
     if widget_data is not None:

@@ -11,7 +11,7 @@ import type {
 } from '../types/studio';
 
 interface WsMessage {
-  type: 'init' | 'state' | 'previews' | 'device' | 'key_event' | 'log' | 'obs_tally' | 'toast';
+  type: 'init' | 'state' | 'previews' | 'device' | 'key_event' | 'log' | 'obs_tally' | 'plugins' | 'toast';
   payload: unknown;
 }
 
@@ -83,6 +83,9 @@ export function useStudioState(onRemoteToast?: (title: string, tone?: string) =>
         } else if (msg.type === 'obs_tally') {
           const tally = msg.payload as StudioState['obs_tally'];
           setState((prev) => (prev ? { ...prev, obs_tally: tally } : prev));
+        } else if (msg.type === 'plugins') {
+          const ps = msg.payload as StudioState['plugins_state'];
+          setState((prev) => (prev ? { ...prev, plugins_state: ps } : prev));
         } else if (msg.type === 'toast') {
           const t = msg.payload as { title: string; tone?: string };
           toastCbRef.current?.(t.title, t.tone);

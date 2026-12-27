@@ -11,6 +11,7 @@ import {
   List,
   Palette,
   Plug,
+  Puzzle,
   Radio,
   Server,
   Smartphone,
@@ -50,10 +51,12 @@ import type {
   ObsConfig,
   ObsInfo,
   ObsTallyState,
+  PluginsState,
   StudioConfig,
 } from '../types/studio';
+import { PluginManagerPanel } from './PluginManagerPanel';
 
-export type SettingsTab = 'general' | 'ai' | 'integrations' | 'appearance';
+export type SettingsTab = 'general' | 'ai' | 'integrations' | 'plugins' | 'appearance';
 
 function isValidHttpUrl(raw: string): boolean {
   const s = raw.trim();
@@ -121,6 +124,8 @@ interface SettingsDialogProps {
   config: StudioConfig;
   startWithWindows: boolean;
   obsTally?: ObsTallyState;
+  pluginsState?: PluginsState;
+  onNotify?: (message: string, tone?: 'accent' | 'danger' | 'neutral') => void;
   onOpenCompanion: () => void;
   onUpdateSettings: (patch: {
     auto_switch?: boolean;
@@ -144,6 +149,8 @@ export function SettingsDialog({
   config,
   startWithWindows,
   obsTally,
+  pluginsState,
+  onNotify,
   onOpenCompanion,
   onUpdateSettings,
   onUploadBackdrop,
@@ -338,6 +345,7 @@ export function SettingsDialog({
                 { value: 'general', label: 'General', icon: <Cpu size={14} /> },
                 { value: 'ai', label: 'AI / LLM', icon: <Sparkles size={14} /> },
                 { value: 'integrations', label: 'Integrations', icon: <Plug size={14} /> },
+                { value: 'plugins', label: 'Plugins', icon: <Puzzle size={14} /> },
                 { value: 'appearance', label: 'Appearance', icon: <Palette size={14} /> },
               ]}
             />
@@ -943,6 +951,10 @@ export function SettingsDialog({
                   )}
                 </Surface>
               </>
+            )}
+
+            {activeTab === 'plugins' && (
+              <PluginManagerPanel pluginsState={pluginsState} onNotify={onNotify} />
             )}
 
             {activeTab === 'appearance' && (

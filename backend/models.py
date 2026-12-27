@@ -39,6 +39,7 @@ ACTION_TYPES = [
     {"id": "brightness", "label": "Deck Brightness", "category": "Deck"},
     {"id": "sleep", "label": "Sleep / Wake Deck", "category": "Deck"},
     {"id": "widget", "label": "Live Widget & Telemetry", "category": "Widgets"},
+    {"id": "elgato_plugin", "label": "Elgato Plugin Action", "category": "Plugins"},
 ]
 
 
@@ -292,6 +293,24 @@ def ensure_valid_config(raw: dict[str, Any]) -> dict[str, Any]:
     profiles = cfg.get("profiles")
     if not isinstance(profiles, list) or not profiles:
         return create_default_config()
+    def _ensure_slot_contexts(slots_map: Any) -> None:
+        if not isinstance(slots_map, dict):
+            return
+        for slot in slots_map.values():
+            if not isinstance(slot, dict):
+                continue
+            act = slot.get("action")
+            if isinstance(act, dict) and act.get("type") == "elgato_plugin":
+                params = act.setdefault("params", {})
+                if isinstance(params, dict):
+                    if not str(params.get("context_id") or "").strip():
+                        params["context_id"] = new_id("ctx")
+                    if not isinstance(params.get("settings"), dict):
+                        params["settings"] = {}
+                    params.setdefault("state", 0)
+                    params.setdefault("use_plugin_visuals", True)
+            _ensure_slot_contexts(slot.get("folder_slots"))
+
     for p in profiles:
         p.setdefault("id", new_id("prof"))
         p.setdefault("name", "Profile")
@@ -302,6 +321,7 @@ def ensure_valid_config(raw: dict[str, Any]) -> dict[str, Any]:
             pg.setdefault("id", new_id("page"))
             pg.setdefault("name", "Page")
             pg.setdefault("slots", {})
+            _ensure_slot_contexts(pg["slots"])
     ids = [p["id"] for p in profiles]
     if cfg.get("active_profile_id") not in ids:
         cfg["active_profile_id"] = ids[0]

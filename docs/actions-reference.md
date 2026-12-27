@@ -1,8 +1,8 @@
 [← Workspace & Deck](workspace-and-deck.md) · **Actions Reference** · [Widgets](widgets-reference.md) · [OBS & Audio](obs-and-audio.md) · [AI & Python SDK](ai-and-python-sdk.md)
 
-# Actions Reference (26 Action Types)
+# Actions Reference (27 Action Types)
 
-AKP153 Studio includes **26 native action types** spanning Windows automation, audio control, OBS Studio, OpenAI-compatible AI, networking, scripting, and deck navigation.
+AKP153 Studio includes **27 action types** spanning desktop automation, audio control, OBS Studio, OpenAI-compatible AI, OpenAction & Elgato plugins, networking, scripting, and deck navigation.
 
 ---
 
@@ -53,6 +53,7 @@ flowchart TD
 | **Deck** | `brightness` | Deck Brightness | Increase, decrease, or set physical LCD backlight (`0–100%`). |
 | **Deck** | `sleep` | Sleep / Wake Deck | Toggle hardware sleep mode (or screensaver). |
 | **Widgets** | `widget` | Live Widget & Telemetry | Render any of 18 live updating widgets. |
+| **Plugins** | `elgato_plugin` | Elgato Plugin Action | Run any installed OpenAction or Elgato Stream Deck plugin action with live visuals & Property Inspector. |
 
 ---
 
@@ -264,7 +265,8 @@ Supported step types: `python`, `shell`, `hotkey`, `text`, `mouse`, `system`, `o
 | 23 | `brightness` | `mode`: `up` \| `down` \| `set`, `step`, `value` | Adjusts hardware LCD brightness (`0–100%`, waking the deck if asleep). |
 | 24 | `sleep` | *(none)* | Toggles hardware sleep (or displays the configured Sleep Screensaver). |
 | 25 | `widget` | `kind` + widget params | Displays one of the 18 live widgets — see **[Live Widgets Reference](widgets-reference.md)**. |
-| 26 | `none` | *(none)* | Display-only tile with no triggered action (great for section dividers, status labels, or artwork). |
+| 26 | `elgato_plugin` | `plugin_id`, `action_uuid`, `context_id`, `settings`, `use_plugin_visuals` | Executes an installed OpenAction or Elgato Stream Deck plugin action with dynamic titles/SVG icons and embedded Property Inspector — see **[OpenAction & Elgato Plugins](plugins.md)**. |
+| 27 | `none` | *(none)* | Display-only tile with no triggered action (great for section dividers, status labels, or artwork). |
 
 ---
 

@@ -2,10 +2,17 @@ import type {
   AudioDevice,
   AudioSession,
   CompanionNetworkInfo,
+  ExternalPluginCandidate,
+  InstalledPlugin,
   LlmConfig,
   LlmTestResult,
   ObsConfig,
   ObsInfo,
+  OpenActionCatalogItem,
+  PluginLogEntry,
+  PluginNodeRuntime,
+  PluginPiBootstrap,
+  PluginsState,
   SlotConfig,
   StudioConfig,
   StudioState,
@@ -173,4 +180,79 @@ export const studioApi = {
 
   clearLogs: () =>
     request<{ ok: boolean }>('/api/logs/clear', 'POST'),
+
+  // Elgato Stream Deck Plugin System
+  listPlugins: () => request<PluginsState>('/api/plugins'),
+
+  importPlugin: async (file: File) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    const res = await fetch('/api/plugins/import', { method: 'POST', body: fd });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Plugin import failed');
+    return data as { ok: boolean; plugin: InstalledPlugin };
+  },
+
+  scanExternalPlugins: () =>
+    request<{ plugins: ExternalPluginCandidate[] }>('/api/plugins/scan-external'),
+
+  importLocalPlugin: (path: string) =>
+    request<{ ok: boolean; plugin: InstalledPlugin }>('/api/plugins/import-local', 'POST', { path }),
+
+  setPluginEnabled: (pluginId: string, enabled: boolean) =>
+    request<{ ok: boolean; plugin: InstalledPlugin }>(
+      `/api/plugins/${encodeURIComponent(pluginId)}/enable`,
+      'POST',
+      { enabled },
+    ),
+
+  setPluginAutoStart: (pluginId: string, auto_start: boolean) =>
+    request<{ ok: boolean; plugin: InstalledPlugin }>(
+      `/api/plugins/${encodeURIComponent(pluginId)}/auto-start`,
+      'POST',
+      { auto_start },
+    ),
+
+  restartPlugin: (pluginId: string) =>
+    request<{ ok: boolean; plugin: InstalledPlugin }>(
+      `/api/plugins/${encodeURIComponent(pluginId)}/restart`,
+      'POST',
+    ),
+
+  deletePlugin: (pluginId: string) =>
+    request<{ ok: boolean }>(`/api/plugins/${encodeURIComponent(pluginId)}`, 'DELETE'),
+
+  getPluginLogs: (pluginId: string) =>
+    request<{ logs: PluginLogEntry[] }>(`/api/plugins/${encodeURIComponent(pluginId)}/logs`),
+
+  refreshPluginRuntime: () =>
+    request<{ ok: boolean; node: PluginNodeRuntime }>('/api/plugins/runtime/refresh', 'POST'),
+
+  getOpenActionCatalog: (query = '', refresh = false) => {
+    const qs = new URLSearchParams();
+    if (query.trim()) qs.set('q', query.trim());
+    if (refresh) qs.set('refresh', '1');
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<{ ok: boolean; plugins: OpenActionCatalogItem[]; count: number }>(
+      `/api/plugins/catalog${suffix}`,
+    );
+  },
+
+  installOpenActionPlugin: (id: string) =>
+    request<{ ok: boolean; plugin: InstalledPlugin }>('/api/plugins/catalog/install', 'POST', { id }),
+
+  getPluginPiBootstrap: (
+    pluginId: string,
+    payload: {
+      action_uuid: string;
+      context_id: string;
+      slot_key: number;
+      settings: Record<string, unknown>;
+    },
+  ) =>
+    request<PluginPiBootstrap>(
+      `/api/plugins/${encodeURIComponent(pluginId)}/pi-bootstrap`,
+      'POST',
+      payload,
+    ),
 };

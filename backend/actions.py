@@ -1487,4 +1487,7 @@ def execute_action(
         engine.render_slot(slot_key)
         return msg
 
+    if atype == "elgato_plugin":
+        return engine.plugins.trigger_click(slot_key, {"action": action})
+
     raise ValueError(f"Unknown action type: {atype}")

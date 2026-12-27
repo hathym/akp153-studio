@@ -21,7 +21,8 @@ Browse the complete, illustrated documentation suite in [`docs/`](docs/README.md
 | **[Documentation Home](docs/README.md)** | Full feature matrix, visual tour, and architecture overview |
 | **[Getting Started & Hardware Setup](docs/getting-started.md)** | Install, supported VID/PID decks, CLI flags, system tray & auto-start |
 | **[Studio Workspace, Tile Designer & Profiles](docs/workspace-and-deck.md)** | Deck layout, Action Library, Tile Designer, `.sdIconPack`, GIFs, 2-State & Long-Press, Profiles, Templates, Sub-Folders, Wallpapers & Shortcuts |
-| **[Actions Reference (26 Types)](docs/actions-reference.md)** | All 26 action types with parameters, modes, and examples |
+| **[Actions Reference (27 Types)](docs/actions-reference.md)** | All 27 action types with parameters, modes, and examples |
+| **[OpenAction & Elgato Plugins](docs/plugins.md)** | Built-in 220+ OpenAction Marketplace catalog, `.streamDeckPlugin` / `.openActionPlugin` import, Property Inspectors, SVG `setImage` & Node.js/native runtimes |
 | **[Live Widgets Reference (18 Widgets)](docs/widgets-reference.md)** | Clock, Calendar, Weather, World Clock, Timers, SMTC Now Playing, Telemetry, Spectrum & Python Live Widgets |
 | **[OBS Studio & Windows Audio](docs/obs-and-audio.md)** | OBS WebSocket v5, Live Tally Sync, Hybrid MP4 Chapters, Playback Switcher, Per-App Mixer & Soundboard |
 | **[AI Features, AI Studio & Python SDK](docs/ai-and-python-sdk.md)** | OpenAI/Ollama/LM Studio/Gemini setup, 1-Tap AI & Vision keys, AI Studio, Python Copilot & Scripting SDK |
@@ -54,7 +55,8 @@ Browse the complete, illustrated documentation suite in [`docs/`](docs/README.md
 
 - **Pure-Python Cross-Platform USB HID Driver (Windows, Linux & macOS):** Supports 8 Ajazz / Mirabox VID/PID variants with multi-device detection, hardware sleep/wake, brightness control, animated GIF keys, full-deck wallpaper slicing, and sleep screensavers.
 - **Profiles, Pages, & Nested Sub-Folders:** Auto-switch profiles based on the focused application, 1-click starter templates, undo/redo (`Ctrl+Z` / `Ctrl+Y`), cross-page copy/paste, and drag-and-drop key rearrangement.
-- **26 Action Types & 18 Live Widgets:**
+- **27 Action Types & 18 Live Widgets:**
+  - **OpenAction & Elgato Stream Deck Plugins:** Native OpenAction API & Elgato SDK v2/v3 host with a built-in **OpenAction Marketplace** browser (220+ open-source plugins with 1-click install), `.streamDeckPlugin` / `.openActionPlugin` / local folder import, target-triple `CodePaths` + Node.js/native runners, dynamic SVG (`resvg-py`) & PNG `setImage`, multi-state tiles, and embedded HTML Property Inspectors (`connectOpenActionSocket` & `connectElgatoStreamDeckSocket`).
   - **Widgets:** Clock, Tear-off Calendar, Live Weather, World Clock, Stopwatch, Countdown Timer, Now Playing album art (Windows SMTC, Linux MPRIS via `playerctl`, macOS Spotify/Music & `nowplaying-cli`), CPU / RAM / NVIDIA GPU / Disk / Battery / Network Speed, Live Audio Spectrum Bars, Note/Counter, and **Custom Python Live Widgets**.
   - **Audio & OBS Studio:** Playback device switcher, mic mute toggle, per-app volume mixer (`pycaw` on Windows, `pactl`/`wpctl` on Linux; `osascript` + optional `SwitchAudioSource` on macOS), multi-clip soundboard (`winmm` / `ffplay` / `afplay`), and OBS WebSocket v5 control (recording, streaming, scenes, source visibility, audio mute, Hybrid MP4 chapter markers) with live REC / LIVE / active-scene / audio-mute / chapter-counter tally sync.
   - **Desktop Automation:** Hotkeys (tap or hold), Push-to-Talk, Unicode typing, shell commands (PowerShell/CMD/Bash/zsh/sh), window manager, mouse macros, webhooks, and inline/file Python scripts with a syntax-highlighted editor.
@@ -109,7 +111,7 @@ pip install -r requirements.txt
 python run.py
 ```
 
-Or double-click **`start_studio.bat`**. AKP153 Studio opens at `http://127.0.0.1:8765` and places a quick-control icon in the system tray.
+Or double-click **`start_studio.bat`** (and run **`stop_studio.bat`** to cleanly stop a running instance). AKP153 Studio opens at `http://127.0.0.1:8765` and places a quick-control icon in the system tray.
 
 ### Linux Install & Run
 
@@ -222,6 +224,7 @@ cf deploy ./docs
 ## Security Model
 
 - By default, AKP153 Studio binds strictly to `127.0.0.1` (localhost only).
+- The **OpenAction / Elgato Plugin WebSocket host** always binds strictly to loopback (`127.0.0.1` / `::1`) on an ephemeral port, plugin management & catalog routes (`/api/plugins/*`, `/plugins/*`) are blocked over LAN (`403`), and plugin global settings are isolated in `data/plugin_global_settings.json` (excluded from default config exports).
 - When **LAN Companion Mode** (`0.0.0.0`) is enabled:
   - Non-localhost devices must present the per-installation pairing token (embedded automatically in the Settings QR code).
   - LAN clients are restricted to **Touch Deck operations only** (viewing deck state/previews, triggering existing keys, switching profiles/pages/folders, sleep, and brightness). All administrative, script/slot editing, LLM, upload, and config import/export routes are blocked from non-localhost IPs.
@@ -244,7 +247,9 @@ python -m unittest discover -s tests -v
 akp153-studio/
 ├── run.py                  # CLI entrypoint, Uvicorn server, native window & system tray
 ├── start_studio.bat        # Portable Windows launcher
+├── stop_studio.bat         # Cleanly stop a running Studio instance (Windows)
 ├── start_studio.sh         # Portable Linux & macOS launcher
+├── stop_studio.sh          # Cleanly stop a running Studio instance (Linux & macOS)
 ├── build_exe.py            # Nuitka standalone executable builder (Windows, Linux, macOS)
 ├── release.py              # Local release packager & GitHub Releases publisher
 ├── cloudflare.config.ts    # Cloudflare Workers static assets config for akp153.stream
@@ -261,6 +266,7 @@ akp153-studio/
 │   ├── llm_ctrl.py         # OpenAI-compatible client, Screen Vision & AI generators
 │   ├── audio_ctrl.py       # Audio mixer & switcher (Windows pycaw, Linux pactl/wpctl, macOS CoreAudio)
 │   ├── obs_ctrl.py         # OBS WebSocket v5 controller & live tally monitor
+│   ├── plugins/            # OpenAction & Elgato SDK v2/v3 plugin host, catalog, SVG & runtime
 │   ├── media_smtc.py       # Now Playing reader (Windows SMTC, Linux MPRIS, macOS AppleScript/nowplaying-cli)
 │   ├── icon_packs.py       # .sdIconPack discovery & Zip-Slip-safe importer
 │   ├── window_ctrl.py      # Window & clipboard helpers (Win32, Linux X11/Wayland, macOS)

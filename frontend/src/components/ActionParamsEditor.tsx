@@ -35,6 +35,7 @@ import {
   Pin,
   Play,
   Plus,
+  Puzzle,
   Radio,
   RefreshCw,
   Scissors,
@@ -81,17 +82,22 @@ import type {
   AudioSession,
   DeckPage,
   DeckProfile,
+  InstalledPlugin,
   MultiStep,
   ObsInfo,
   SlotAction,
 } from '../types/studio';
 import { ActionTypeIcon } from './ActionTypeIcon';
+import { PluginPropertyInspector } from './PluginPropertyInspector';
 import { PythonCodeEditor } from './PythonCodeEditor';
 
 interface ActionParamsEditorProps {
   action: SlotAction;
   pages: DeckPage[];
   profiles: DeckProfile[];
+  selectedKey?: number;
+  installedPlugins?: InstalledPlugin[];
+  onOpenPluginManager?: () => void;
   folderName?: string;
   onFolderNameChange?: (name: string) => void;
   onEnterFolder?: () => void;
@@ -157,6 +163,9 @@ export function ActionParamsEditor({
   action,
   pages,
   profiles,
+  selectedKey = 0,
+  installedPlugins = [],
+  onOpenPluginManager,
   folderName,
   onFolderNameChange,
   onEnterFolder,
@@ -1732,6 +1741,201 @@ export function ActionParamsEditor({
               <span>Press-to-increment counter (hold to reset)</span>
             </label>
           </>
+        )}
+      </div>
+    );
+  }
+
+  if (type === 'elgato_plugin') {
+    const pluginId = String(params.plugin_id || '');
+    const actionUuid = String(params.action_uuid || '');
+    const contextId = String(params.context_id || '');
+    const settings =
+      params.settings && typeof params.settings === 'object' && !Array.isArray(params.settings)
+        ? (params.settings as Record<string, unknown>)
+        : {};
+    const selectedPlugin = installedPlugins.find((p) => p.id === pluginId);
+    const keypadActions = (selectedPlugin?.actions || []).filter((a) => a.supports_keypad);
+    const selectedAction = keypadActions.find((a) => a.uuid === actionUuid);
+
+    if (installedPlugins.length === 0) {
+      return (
+        <Surface tone="subtle" radius="md" padding={14} className="params-stack">
+          <Text size="xs" tone="muted">
+            No Elgato Stream Deck plugins are installed yet. Install a `.streamDeckPlugin` archive or scan local Elgato / Stream Dock plugins in Settings.
+          </Text>
+          {onOpenPluginManager && (
+            <div>
+              <Button
+                type="button"
+                size="sm"
+                variant="accent"
+                leftIcon={<Puzzle size={14} />}
+                onClick={onOpenPluginManager}
+              >
+                Open Plugin Manager
+              </Button>
+            </div>
+          )}
+        </Surface>
+      );
+    }
+
+    const renderPluginThumb = (iconUrl?: string) =>
+      iconUrl ? (
+        <img
+          src={iconUrl}
+          alt=""
+          style={{ width: 18, height: 18, borderRadius: 4, objectFit: 'contain', flexShrink: 0 }}
+        />
+      ) : (
+        <Puzzle size={15} style={{ flexShrink: 0, opacity: 0.8 }} />
+      );
+
+    return (
+      <div className="params-stack">
+        <FormField label="Installed Plugin">
+          <Select.Root
+            value={pluginId}
+            onValueChange={(nextPid) => {
+              if (!nextPid) return;
+              const p = installedPlugins.find((item) => item.id === nextPid);
+              const firstAct = p?.actions.find((a) => a.supports_keypad);
+              onChange(
+                {
+                  ...action,
+                  params: {
+                    ...params,
+                    plugin_id: nextPid,
+                    action_uuid: firstAct?.uuid || '',
+                    context_id: contextId || `ctx_${Math.random().toString(36).slice(2, 10)}`,
+                    state: 0,
+                    settings: {},
+                    use_plugin_visuals: params.use_plugin_visuals !== false,
+                  },
+                },
+                true,
+              );
+            }}
+          >
+            <Select.Trigger className="studio-full-select" aria-label="Select Elgato plugin">
+              <Select.Value>
+                {selectedPlugin ? (
+                  <span className="studio-select-with-icon">
+                    {renderPluginThumb(selectedPlugin.icon_url)}
+                    <span>{selectedPlugin.name}</span>
+                    {selectedPlugin.version && (
+                      <span className="studio-action-cat" style={{ marginLeft: 4 }}>
+                        v{selectedPlugin.version}
+                      </span>
+                    )}
+                  </span>
+                ) : (
+                  'Choose a plugin…'
+                )}
+              </Select.Value>
+              <Select.Icon />
+            </Select.Trigger>
+            <Select.Portal>
+              <Select.Positioner sideOffset={8}>
+                <Select.Popup className="studio-select-popup-tall">
+                  <Select.List>
+                    {installedPlugins.map((p) => (
+                      <Select.Item key={p.id} value={p.id}>
+                        <Select.ItemText>
+                          <span className="studio-action-opt">
+                            <span className="studio-select-with-icon">
+                              {renderPluginThumb(p.icon_url)}
+                              <span>{p.name}</span>
+                            </span>
+                            {p.version && <span className="studio-action-cat">v{p.version}</span>}
+                          </span>
+                        </Select.ItemText>
+                        <Select.ItemIndicator />
+                      </Select.Item>
+                    ))}
+                  </Select.List>
+                </Select.Popup>
+              </Select.Positioner>
+            </Select.Portal>
+          </Select.Root>
+        </FormField>
+
+        {selectedPlugin && (
+          <FormField label="Plugin Action">
+            <Select.Root
+              value={actionUuid}
+              onValueChange={(nextUuid) => {
+                if (!nextUuid) return;
+                onChange(
+                  {
+                    ...action,
+                    params: {
+                      ...params,
+                      action_uuid: nextUuid,
+                      context_id: contextId || `ctx_${Math.random().toString(36).slice(2, 10)}`,
+                      state: 0,
+                      settings: {},
+                    },
+                  },
+                  true,
+                );
+              }}
+            >
+              <Select.Trigger className="studio-full-select" aria-label="Select plugin action">
+                <Select.Value>
+                  {selectedAction ? (
+                    <span className="studio-select-with-icon">
+                      {renderPluginThumb(selectedAction.icon_url || selectedPlugin.icon_url)}
+                      <span>{selectedAction.name}</span>
+                    </span>
+                  ) : (
+                    'Choose an action…'
+                  )}
+                </Select.Value>
+                <Select.Icon />
+              </Select.Trigger>
+              <Select.Portal>
+                <Select.Positioner sideOffset={8}>
+                  <Select.Popup className="studio-select-popup-tall">
+                    <Select.List>
+                      {keypadActions.map((a) => (
+                        <Select.Item key={a.uuid} value={a.uuid}>
+                          <Select.ItemText>
+                            <span className="studio-select-with-icon">
+                              {renderPluginThumb(a.icon_url || selectedPlugin.icon_url)}
+                              <span>{a.name}</span>
+                            </span>
+                          </Select.ItemText>
+                          <Select.ItemIndicator />
+                        </Select.Item>
+                      ))}
+                    </Select.List>
+                  </Select.Popup>
+                </Select.Positioner>
+              </Select.Portal>
+            </Select.Root>
+          </FormField>
+        )}
+
+        <label className="studio-switch-row">
+          <Switch
+            checked={params.use_plugin_visuals !== false}
+            onCheckedChange={(checked) => setParam('use_plugin_visuals', checked, true)}
+          />
+          <span>Let plugin control key icon &amp; title</span>
+        </label>
+
+        {selectedPlugin && selectedAction && contextId && (
+          <PluginPropertyInspector
+            plugin={selectedPlugin}
+            actionDef={selectedAction}
+            contextId={contextId}
+            slotKey={selectedKey}
+            settings={settings}
+            onUpdateSettings={(nextSettings) => setParam('settings', nextSettings, true)}
+            onOpenPluginManager={onOpenPluginManager}
+          />
         )}
       </div>
     );
