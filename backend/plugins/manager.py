@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+from functools import wraps
 import platform
 import sys
 import threading
@@ -55,6 +56,14 @@ class _RuntimeVisual:
             self.titles_by_state = {}
 
 
+def _serialized_install(method):
+    @wraps(method)
+    def locked(self, *args, **kwargs):
+        with self._install_lock:
+            return method(self, *args, **kwargs)
+    return locked
+
+
 class PluginManager:
     """Owns installed Elgato plugins, their WebSocket host, runtime visuals, and event routing."""
 
@@ -64,6 +73,8 @@ class PluginManager:
         self.engine = engine
         self.data_dir = data_dir
         self.installer = PluginInstaller(data_dir)
+        self._install_lock = threading.RLock()
+        self._updating: set[str] = set()
         self._lock = threading.RLock()
 
         self.manifests: dict[str, PluginManifest] = {}  # plugin_id -> manifest
@@ -224,6 +235,8 @@ class PluginManager:
         if not self.ws_host.is_running:
             return False
         with self._lock:
+            if plugin_id in self._updating:
+                return False
             manifest = self.manifests.get(plugin_id)
             proc = self.processes.get(plugin_id)
             node_info = dict(self._node_info)
@@ -276,13 +289,17 @@ class PluginManager:
         self._notify_plugin_status_change(plugin_id)
         return self.get_plugin_state(plugin_id) or {}
 
-    def import_archive(self, filename: str, raw_bytes: bytes) -> dict[str, Any]:
-        manifest = self.installer.import_archive(filename, raw_bytes, enable=True, source="upload")
+    @_serialized_install
+    def import_archive(self, filename: str, raw_bytes: bytes, *, catalog_id: str = "") -> dict[str, Any]:
+        source = "openaction" if catalog_id else "upload"
+        manifest = self.installer.import_archive(filename, raw_bytes, enable=True, source=source)
+        self.installer.set_prefs(manifest.plugin_id, catalog_id=catalog_id)
         self.reload_manifests()
         self.engine.add_log("ok", f"Installed Elgato plugin: {manifest.name} v{manifest.version}")
         self._notify_plugin_status_change(manifest.plugin_id)
         return self.get_plugin_state(manifest.plugin_id) or manifest.to_summary_dict()
 
+    @_serialized_install
     def import_local_directory(self, path_str: str) -> dict[str, Any]:
         manifest = self.installer.import_from_directory(Path(path_str), enable=True, source="local")
         self.reload_manifests()
@@ -290,6 +307,7 @@ class PluginManager:
         self._notify_plugin_status_change(manifest.plugin_id)
         return self.get_plugin_state(manifest.plugin_id) or manifest.to_summary_dict()
 
+    @_serialized_install
     def uninstall_plugin(self, plugin_id: str) -> bool:
         with self._lock:
             proc = self.processes.get(plugin_id)

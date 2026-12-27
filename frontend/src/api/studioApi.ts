@@ -269,6 +269,13 @@ export const studioApi = {
     );
   },
 
+  checkPluginUpdate: (id: string) =>
+    request<{ current: string; latest: string; available: boolean; digest: string; source: string; author: string }>(
+      '/api/plugins/updates/check', 'POST', { id }),
+
+  applyPluginUpdate: (id: string, digest: string) =>
+    request<{ latest: string }>('/api/plugins/updates/apply', 'POST', { id, digest }),
+
   installOpenActionPlugin: (id: string) =>
     request<{ ok: boolean; plugin: InstalledPlugin }>('/api/plugins/catalog/install', 'POST', { id }),
 

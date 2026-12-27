@@ -31,6 +31,55 @@ export function PluginManagerPanel({ pluginsState, onNotify }: PluginManagerPane
   const plugins = pluginsState?.plugins || [];
   const runtime = pluginsState?.runtime;
 
+  type Update = Awaited<ReturnType<typeof studioApi.checkPluginUpdate>>;
+  const [checks, setChecks] = useState<Record<string, Update | string>>({});
+  const [updating, setUpdating] = useState('');
+
+  const handleUpdate = async (plugin: InstalledPlugin, digest?: string) => {
+    const id = plugin.id;
+    setUpdating(id);
+    try {
+      if (digest) {
+        const updated = await studioApi.applyPluginUpdate(id, digest);
+        setChecks(prev => ({ ...prev, [id]: `Updated to v${updated.latest}.` }));
+        notify(`Updated ${plugin.name} to v${updated.latest}`);
+      } else {
+        const result = await studioApi.checkPluginUpdate(id);
+        setChecks(prev => ({ ...prev, [id]: result }));
+      }
+    } catch (err) {
+      setChecks(prev => ({ ...prev, [id]: err instanceof Error ? err.message : 'Update failed' }));
+    } finally { setUpdating(''); }
+  };
+
+  const updateControls = (plugin: InstalledPlugin) => {
+    const result = checks[plugin.id];
+    const current = typeof result === 'object' && result.current === plugin.version ? result : null;
+    return <div className="params-stack">
+      <div className="studio-inline-row-between">
+        <Text size="xs" tone="muted">
+          {typeof result === 'string' ? result : current
+            ? current.available ? `v${current.current} to v${current.latest} / ${current.author || current.source}`
+              : `No newer release. Catalog version ${current.latest}.`
+            : 'Check downloads an OpenAction archive to compare versions.'}
+        </Text>
+        <Button size="sm" variant="neutral" disabled={!!updating || !!busyId}
+          onClick={() => void handleUpdate(plugin)}>
+          {updating === plugin.id ? 'Working...' : 'Check for update'}
+        </Button>
+      </div>
+      {current?.available && <>
+        <Text size="xs" tone="muted">Source: {current.source}. Only update plugins you trust. This replaces plugin files and restarts a running plugin. Studio settings are retained.</Text>
+        <div className="studio-field-row">
+          <Button size="sm" variant="accent" disabled={!!updating || !!busyId}
+            onClick={() => void handleUpdate(plugin, current.digest)}>Install v{current.latest}</Button>
+          <Button size="sm" variant="ghost" disabled={!!updating}
+            onClick={() => setChecks(prev => ({ ...prev, [plugin.id]: '' }))}>Dismiss</Button>
+        </div>
+      </>}
+    </div>;
+  };
+
   const [importing, setImporting] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [externalCandidates, setExternalCandidates] = useState<ExternalPluginCandidate[] | null>(null);
@@ -383,10 +432,10 @@ export function PluginManagerPanel({ pluginsState, onNotify }: PluginManagerPane
                           size="sm"
                           variant={isInstalled ? 'ghost' : 'accent'}
                           leftIcon={<Download size={12} />}
-                          disabled={Boolean(installingCatalogId)}
+                          disabled={isInstalled || Boolean(installingCatalogId)}
                           onClick={() => void handleInstallCatalogPlugin(item)}
                         >
-                          {isInstalling ? 'Installing…' : isInstalled ? 'Reinstall' : 'Install'}
+                          {isInstalling ? 'Installing…' : isInstalled ? 'Installed' : 'Install'}
                         </Button>
                       </div>
                     </div>
@@ -513,6 +562,8 @@ export function PluginManagerPanel({ pluginsState, onNotify }: PluginManagerPane
                     />
                   </div>
                 </div>
+
+                {updateControls(p)}
 
                 {p.last_error && (
                   <div className="studio-plugin-warn" style={{ color: '#f87171' }}>

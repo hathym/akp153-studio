@@ -55,6 +55,8 @@ Browse the complete, illustrated documentation suite in [`docs/`](docs/README.md
 
 - **Pure-Python Cross-Platform USB HID Driver (Windows, Linux & macOS):** Supports 8 Ajazz / Mirabox VID/PID variants with multi-device detection, hardware sleep/wake, brightness control, animated GIF keys, full-deck wallpaper slicing, and sleep screensavers.
 - **Multi-action automation:** Reorder steps, add waits, branch on OBS recording or streaming state, and configure error handling. Trigger visible keys with native Windows global shortcuts or desktop shortcut commands on Linux and macOS.
+- **[Community gallery](docs/community-gallery.md)** includes four offline layouts for recording, focus intervals, slide presentations and code review. Preview each key, import a copy or contribute a layout.
+- **[Plugin updates](docs/plugins.md#checking-for-updates)** let you check installed plugins against OpenAction and choose when to install a newer version.
 - **[Shareable profiles](docs/workspace-and-deck.md#sharing-one-profile):** Export a single profile with its custom icons and plugin list. Import a copy without replacing your existing deck.
 - **Profiles, Pages, & Nested Sub-Folders:** Auto-switch profiles based on the focused application, 1-click starter templates, undo/redo (`Ctrl+Z` / `Ctrl+Y`), cross-page copy/paste, and drag-and-drop key rearrangement.
 - **27 Action Types & 18 Live Widgets:**

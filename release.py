@@ -611,7 +611,16 @@ def _gh_download_existing_checksums(gh: str, tag: str, repo: str = "") -> str:
 
 def default_release_notes(version: str) -> str:
     changes = ""
-    if version == "1.2.0":
+    if version == "1.3.0":
+        changes = """### Community profiles and plugin updates
+
+- Browse four offline layouts in Profiles > Community, search by control or author and preview all 18 positions. Add an inactive copy without changing the active deck.
+- Refresh the gallery from the project repository on demand.
+- In Settings > Plugins, check an installed plugin against its OpenAction package. Review the version before installing.
+- Updates verify the downloaded archive against the preview and retain Studio preferences and global plugin settings.
+
+"""
+    elif version == "1.2.0":
         changes = """### Automation and profile sharing
 
 - Reorder multi-action steps, configure actions in full, add waits and choose how to handle failures.

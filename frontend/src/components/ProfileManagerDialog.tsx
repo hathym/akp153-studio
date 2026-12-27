@@ -1,3 +1,4 @@
+import { ProfileGallery } from './ProfileGallery';
 import { studioApi } from '../api/studioApi';
 import { useMemo, useRef, useState } from 'react';
 import { Check, Layers, Plus, Sparkles, Trash2 } from 'lucide-react';
@@ -169,7 +170,7 @@ export function ProfileManagerDialog({
   onDeleteProfile,
   onActivateProfile,
 }: ProfileManagerDialogProps) {
-  const [tab, setTab] = useState<'profiles' | 'templates'>('profiles');
+  const [tab, setTab] = useState<'profiles' | 'templates' | 'gallery'>('profiles');
   const [newName, setNewName] = useState('');
   const [newApp, setNewApp] = useState('');
   const [creating, setCreating] = useState(false);
@@ -321,18 +322,26 @@ export function ProfileManagerDialog({
             <div className="studio-settings-tabs-wrap">
               <LiquidTabs
                 aria-label="Profiles manager tabs"
-                className="studio-two-tabs"
+                className="studio-profile-tabs"
                 value={tab}
-                onValueChange={(v) => setTab(v as 'profiles' | 'templates')}
+                onValueChange={(v) => setTab(v as 'profiles' | 'templates' | 'gallery')}
                 options={[
                   { value: 'profiles', label: `My Profiles (${profiles.length})`, icon: <Layers size={14} /> },
+                  { value: 'gallery', label: 'Community', icon: <Sparkles size={14} /> },
                   { value: 'templates', label: 'Starter Templates', icon: <Sparkles size={14} /> },
                 ]}
               />
             </div>
           )}
 
-          {tab === 'profiles' ? (
+          {tab === 'gallery' ? (
+            <>
+              <ProfileGallery />
+              <Dialog.Actions>
+                <Dialog.Close render={<Button type="button" variant="accent">Done</Button>} />
+              </Dialog.Actions>
+            </>
+          ) : tab === 'profiles' ? (
             <>
               <div className="studio-profiles-table-wrap">
                 <DataTable

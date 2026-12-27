@@ -37,6 +37,7 @@ from .llm_ctrl import (
 from .models import ACTION_TYPES, redact_config_secrets
 from .obs_ctrl import get_obs_info
 from .paths import get_bundle_dir, get_data_dir
+from .plugins.updates import check_update
 from .plugins.catalog import download_openaction_plugin, search_openaction_catalog
 from .renderer import BUILTIN_ICONS
 from .templates import PROFILE_TEMPLATES
@@ -661,11 +662,28 @@ async def api_openaction_install(request: Request) -> JSONResponse:
             plugin_id,
             max_bytes=MAX_PLUGIN_UPLOAD_BYTES,
         )
-        plugin = await asyncio.to_thread(engine.plugins.import_archive, filename, raw)
+        plugin = await asyncio.to_thread(engine.plugins.import_archive, filename, raw, catalog_id=plugin_id)
     except Exception as exc:
         return JSONResponse({"error": f"Install failed: {exc}"}, status_code=400)
     engine._broadcast("state", engine.get_full_state())
     return JSONResponse({"ok": True, "plugin": plugin})
+
+
+async def api_plugin_update(request: Request) -> JSONResponse:
+    try:
+        body = await request.json()
+        digest = body.get("digest") if isinstance(body, dict) else None
+        if not isinstance(body, dict) or not isinstance(body.get("id"), str):
+            raise ValueError("Select an installed plugin.")
+        if request.url.path.endswith("/apply"):
+            if not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest):
+                raise ValueError("Check for updates first.")
+        else:
+            digest = None
+        result = await asyncio.to_thread(check_update, engine.plugins, body["id"], digest=digest)
+        return JSONResponse(result)
+    except Exception as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
 
 
 async def api_plugin_deep_link(request: Request) -> JSONResponse:
@@ -829,6 +847,8 @@ routes = [
     Route("/api/plugins/import", api_import_plugin, methods=["POST"]),
     Route("/api/plugins/scan-external", api_scan_external_plugins, methods=["GET"]),
     Route("/api/plugins/import-local", api_import_local_plugin, methods=["POST"]),
+    Route("/api/plugins/updates/check", api_plugin_update, methods=["POST"]),
+    Route("/api/plugins/updates/apply", api_plugin_update, methods=["POST"]),
     Route("/api/plugins/catalog", api_openaction_catalog, methods=["GET"]),
     Route("/api/plugins/catalog/install", api_openaction_install, methods=["POST"]),
     Route("/api/plugins/runtime/refresh", api_refresh_plugin_runtime, methods=["POST"]),

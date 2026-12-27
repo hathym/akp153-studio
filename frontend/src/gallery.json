@@ -1,0 +1,30 @@
+[
+  {
+    "name": "Recording desk",
+    "author": "AKP153 Studio",
+    "description": "Record a tutorial, mark chapters and monitor system load. Requires OBS WebSocket and a recording format that supports chapters.",
+    "accent": "#FF865F",
+    "keys": ["Record", "Chapter", "Mic", "Camera", "Screenshot", "Clock", "Studio", "Transition", null, null, null, "CPU", "Quieter", "Louder", "Mute", null, null, "RAM"]
+  },
+  {
+    "name": "Focus intervals",
+    "author": "AKP153 Studio",
+    "description": "Run a 25-minute focus block with short and long breaks. Tap a timer to start or pause it.",
+    "accent": "#7FD9AC",
+    "keys": ["25 min", "5 min", "15 min", null, "Stopwatch", "Clock", "Previous", "Play", "Next", null, "Stop", "CPU", "Quieter", "Louder", "Mute", null, "Mic", "RAM"]
+  },
+  {
+    "name": "Slide operator",
+    "author": "AKP153 Studio",
+    "description": "Move through a presentation with arrow keys, open full screen with F5 and keep a five-minute warning timer nearby. Shortcuts go to the focused app.",
+    "accent": "#97BEFF",
+    "keys": ["Present", "Exit", null, "Back", "Forward", "Clock", "Mic", "Mute", null, "Quieter", "Louder", "Stopwatch", "5 min", "15 min", null, null, null, "Battery"]
+  },
+  {
+    "name": "Code review",
+    "author": "AKP153 Studio",
+    "description": "Navigate changes, search across files and toggle the terminal with VS Code shortcuts for Windows and Linux.",
+    "accent": "#C7A2FF",
+    "keys": ["Files", "Search", "Go to", "Palette", "Terminal", "Clock", "Find", "Next hit", "Previous hit", "Comment", "Save", "CPU", "Back", "Forward", null, "Zoom out", "Zoom in", "RAM"]
+  }
+]

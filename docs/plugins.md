@@ -74,3 +74,11 @@ Click **Import** next to any discovered plugin to copy it into `data/plugins/`.
 ---
 
 [← AI Features, AI Studio & Python SDK](ai-and-python-sdk.md) · [Next: Companion & Security →](companion-and-security.md)
+
+## Checking for updates
+
+Open **Settings > Plugins > Installed Plugins**. Choose **Check for update** on a plugin to download and inspect the OpenAction archive. The check does not run the downloaded plugin. For older installations Studio looks for a matching plugin UUID or folder name in the catalog. If no entry matches, check the original publisher.
+
+Review the version and source before choosing **Install**. Plugins can run code with your account's permissions. Studio downloads the archive again and compares its SHA-256 digest with the preview. This detects a changed download. It does not authenticate the publisher. A different plugin UUID, unsupported entry point, non-numeric version or downgrade prevents the update. Stable versions can have one to four numeric components.
+
+Studio stages the new files, stops a running plugin, swaps the directories and reloads the manifest. A failed file swap or manifest load triggers a rollback. A previously running plugin is restarted. Studio keeps enabled and auto-start preferences, global settings and key mappings. Back up any files you edited inside the plugin directory before updating. Check the plugin log after installation for runtime errors.
