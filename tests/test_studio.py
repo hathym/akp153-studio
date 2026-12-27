@@ -575,5 +575,70 @@ class TestMacOSSupport(unittest.TestCase):
                 self.assertFalse(plist_path.exists())
 
 
+class TestReleaseManagement(unittest.TestCase):
+    def test_version_parsing_and_bumping(self) -> None:
+        import release
+
+        self.assertEqual(release.normalize_version("v1.2.3"), "1.2.3")
+        self.assertEqual(release.normalize_version("1.2.3-rc.1"), "1.2.3-rc.1")
+        with self.assertRaises(ValueError):
+            release.normalize_version("not-a-version")
+
+        self.assertEqual(release.bump_version("1.2.3", "patch"), "1.2.4")
+        self.assertEqual(release.bump_version("1.2.3", "minor"), "1.3.0")
+        self.assertEqual(release.bump_version("1.2.3", "major"), "2.0.0")
+
+    def test_platform_tags_and_checksum_merging(self) -> None:
+        import release
+
+        self.assertEqual(release.detect_platform_tag("win32", "AMD64"), ("windows", "x64"))
+        self.assertEqual(release.detect_platform_tag("linux", "x86_64"), ("linux", "x64"))
+        self.assertEqual(release.detect_platform_tag("darwin", "arm64"), ("macos", "arm64"))
+        self.assertEqual(release.detect_platform_tag("darwin", "x86_64"), ("macos", "x64"))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            win_bin = tmp_dir / "AKP153Studio-v1.0.0-windows-x64.exe"
+            win_bin.write_bytes(b"windows-payload")
+            existing = f"{'a' * 64}  AKP153Studio-v1.0.0-macos-arm64.dmg\n"
+
+            merged = release.merge_checksums(existing, [win_bin])
+            parsed = release.parse_checksums(merged)
+            self.assertEqual(set(parsed.keys()), {
+                "AKP153Studio-v1.0.0-macos-arm64.dmg",
+                "AKP153Studio-v1.0.0-windows-x64.exe",
+            })
+            self.assertEqual(parsed["AKP153Studio-v1.0.0-macos-arm64.dmg"], "a" * 64)
+            self.assertEqual(parsed["AKP153Studio-v1.0.0-windows-x64.exe"], release.sha256_file(win_bin))
+
+    def test_windows_and_linux_packaging(self) -> None:
+        import tarfile
+        import release
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            out_dir = tmp_dir / "release"
+
+            fake_exe = tmp_dir / "AKP153Studio.exe"
+            fake_exe.write_bytes(b"MZ-fake-exe")
+            win_assets = release.package_windows(fake_exe, "1.0.0", "x64", out_dir)
+            self.assertEqual(len(win_assets), 1)
+            self.assertEqual(win_assets[0].name, "AKP153Studio-v1.0.0-windows-x64.exe")
+            self.assertEqual(win_assets[0].read_bytes(), b"MZ-fake-exe")
+
+            fake_elf = tmp_dir / "AKP153Studio"
+            fake_elf.write_bytes(b"\x7fELF-fake-bin")
+            linux_assets = release.package_linux(fake_elf, "1.0.0", "x64", out_dir)
+            self.assertEqual(len(linux_assets), 1)
+            self.assertEqual(linux_assets[0].name, "AKP153Studio-v1.0.0-linux-x64.tar.gz")
+            with tarfile.open(linux_assets[0], "r:gz") as tf:
+                names = set(tf.getnames())
+                self.assertIn("AKP153Studio-v1.0.0-linux-x64/AKP153Studio", names)
+                self.assertIn("AKP153Studio-v1.0.0-linux-x64/70-akp153-studio.rules", names)
+                self.assertIn("AKP153Studio-v1.0.0-linux-x64/README-Linux.txt", names)
+                bin_member = tf.getmember("AKP153Studio-v1.0.0-linux-x64/AKP153Studio")
+                self.assertEqual(bin_member.mode & 0o755, 0o755)
+
+
 if __name__ == "__main__":
     unittest.main()

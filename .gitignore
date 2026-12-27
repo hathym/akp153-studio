@@ -2,6 +2,7 @@
 node_modules/
 .venv/
 .venv-build/
+.venv-linux-build/
 venv/
 __pycache__/
 *.py[cod]

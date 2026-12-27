@@ -161,10 +161,10 @@ def save_app_icon_ico(dest: Path) -> Path:
     return dest
 
 
-def save_app_icon_png(dest: Path) -> Path:
-    """Write a 256x256 PNG app icon (used on Linux desktop windows)."""
+def save_app_icon_png(dest: Path, size: int = 256) -> Path:
+    """Write a square PNG app icon (used on Linux desktop windows and macOS .app bundles)."""
     dest.parent.mkdir(parents=True, exist_ok=True)
-    _build_tray_icon_image(256).save(dest, format="PNG")
+    _build_tray_icon_image(size).save(dest, format="PNG")
     return dest
 
 
