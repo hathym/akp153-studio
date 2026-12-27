@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import os
 import platform
 import shutil
 import subprocess
@@ -58,6 +59,11 @@ EXCLUDED_MODULES = [
 ]
 
 
+def _abs_no_symlink(p: Path | str) -> Path:
+    """Return an absolute Path WITHOUT resolving symlinks (preserves venv `bin/python`!)."""
+    return Path(os.path.abspath(os.fspath(p)))
+
+
 def _default_venv_python() -> Path:
     if sys.platform == "win32":
         candidates = [
@@ -73,18 +79,18 @@ def _default_venv_python() -> Path:
         ]
     for cand in candidates:
         if cand.is_file():
-            return cand
-    return Path(sys.executable).resolve()
+            return _abs_no_symlink(cand)
+    return _abs_no_symlink(sys.executable)
 
 
 def _resolve_build_python(explicit: str) -> Path:
     if explicit:
-        return Path(explicit).resolve()
+        return _abs_no_symlink(explicit)
     return _default_venv_python()
 
 
 def _has_module(py_exe: Path, module_name: str) -> bool:
-    if py_exe.resolve() == Path(sys.executable).resolve():
+    if _abs_no_symlink(py_exe) == _abs_no_symlink(sys.executable):
         return importlib.util.find_spec(module_name) is not None
     proc = subprocess.run(
         [
@@ -116,13 +122,19 @@ def _generate_icon(py_exe: Path) -> Path:
             "from backend.tray import save_app_icon_ico; "
             f"save_app_icon_ico(Path({str(icon_path)!r}))"
         )
+    elif sys.platform == "darwin":
+        icon_path = BUILD_DIR / "akp153_studio.icns"
+        code = (
+            "from pathlib import Path; "
+            "from backend.tray import save_app_icon_icns; "
+            f"save_app_icon_icns(Path({str(icon_path)!r}))"
+        )
     else:
         icon_path = BUILD_DIR / "akp153_studio.png"
-        size = 512 if sys.platform == "darwin" else 256
         code = (
             "from pathlib import Path; "
             "from backend.tray import save_app_icon_png; "
-            f"save_app_icon_png(Path({str(icon_path)!r}), size={size})"
+            f"save_app_icon_png(Path({str(icon_path)!r}), size=256)"
         )
 
     print(f"[2/3] Generating app icon at {icon_path}...", flush=True)
@@ -130,25 +142,32 @@ def _generate_icon(py_exe: Path) -> Path:
     return icon_path
 
 
-def _check_platform_toolchain() -> None:
+def _check_platform_toolchain(py_exe: Path) -> dict[str, str] | None:
+    env: dict[str, str] | None = None
     if sys.platform.startswith("linux"):
+        venv_bin = str(py_exe.parent)
+        path_with_venv = f"{venv_bin}{os.pathsep}{os.environ.get('PATH', '')}"
         missing: list[str] = []
-        if not (shutil.which("gcc") or shutil.which("clang")):
+        if not (shutil.which("gcc", path=path_with_venv) or shutil.which("clang", path=path_with_venv)):
             missing.append("gcc (or clang)")
-        if not shutil.which("patchelf"):
+        if not shutil.which("patchelf", path=path_with_venv):
             missing.append("patchelf")
         if missing:
             raise RuntimeError(
                 f"Missing required Linux build tools: {', '.join(missing)}.\n"
                 "Install them on Debian/Ubuntu with:\n"
-                "  sudo apt-get update && sudo apt-get install -y build-essential patchelf"
+                "  sudo apt-get update && sudo apt-get install -y build-essential patchelf\n"
+                "Or install patchelf into your build venv via: pip install patchelf"
             )
+        env = dict(os.environ)
+        env["PATH"] = path_with_venv
     elif sys.platform == "darwin":
         if not shutil.which("clang"):
             raise RuntimeError(
                 "Xcode Command Line Tools (clang) are required on macOS.\n"
                 "Install them with: xcode-select --install"
             )
+    return env
 
 
 def _normalize_ver_quad(version: str) -> str:
@@ -175,7 +194,7 @@ def _build_nuitka(
     if not STATIC_DIR.is_dir() or not (STATIC_DIR / "index.html").is_file():
         raise RuntimeError("static/index.html is missing. Run without --skip-frontend first.")
 
-    _check_platform_toolchain()
+    build_env = _check_platform_toolchain(py_exe)
     output_dir.mkdir(parents=True, exist_ok=True)
     clean_version = version.lstrip("vV")
     ver_quad = _normalize_ver_quad(clean_version)
@@ -254,10 +273,12 @@ def _build_nuitka(
                 f"--macos-app-version={clean_version}",
                 f"--macos-app-icon={icon_path}",
                 f"--macos-signed-app-name={MACOS_BUNDLE_ID}",
-                "--enable-plugin=pywebview",
                 "--include-module=pystray._darwin",
             ]
         )
+        # Avoid Nuitka auto-downloading an x86_64 ccache binary that breaks arm64-only xcrun on modern macOS.
+        if not shutil.which("ccache"):
+            cmd.append("--disable-ccache")
         if not show_console:
             cmd.append("--macos-app-mode=gui")
         if _has_module(py_exe, "objc"):
@@ -277,7 +298,7 @@ def _build_nuitka(
     cmd.append(str(ROOT / "run.py"))
 
     print(f"[3/3] Compiling {target_label} with Nuitka using {py_exe}...", flush=True)
-    subprocess.run(cmd, cwd=str(ROOT), check=True)
+    subprocess.run(cmd, cwd=str(ROOT), env=build_env, check=True)
 
     # Fallback if an older Nuitka version named the macOS bundle run.app
     if sys.platform == "darwin" and not expected_out.exists():

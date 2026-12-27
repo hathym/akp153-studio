@@ -162,9 +162,17 @@ def save_app_icon_ico(dest: Path) -> Path:
 
 
 def save_app_icon_png(dest: Path, size: int = 256) -> Path:
-    """Write a square PNG app icon (used on Linux desktop windows and macOS .app bundles)."""
+    """Write a square PNG app icon (used on Linux desktop windows)."""
     dest.parent.mkdir(parents=True, exist_ok=True)
     _build_tray_icon_image(size).save(dest, format="PNG")
+    return dest
+
+
+def save_app_icon_icns(dest: Path) -> Path:
+    """Write a native multi-resolution macOS .icns icon matching the AKP153 Studio brand mark."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    base = _build_tray_icon_image(1024)
+    base.save(dest, format="ICNS")
     return dest
 
 
