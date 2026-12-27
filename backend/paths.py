@@ -23,6 +23,11 @@ def get_bundle_dir() -> Path:
 def get_launch_executable() -> Path:
     """Path to the user-facing executable for startup registry & subprocesses."""
     if is_frozen():
+        # Inside a Linux AppImage, APPIMAGE points to the outer .AppImage file
+        # rather than the ephemeral /tmp/.mount_* mountpoint.
+        appimage = os.environ.get("APPIMAGE", "").strip()
+        if appimage:
+            return Path(appimage).resolve()
         # Under Nuitka --onefile, sys.argv[0] points to the outer standalone .exe
         # (whereas sys.executable may point inside the extracted cache directory).
         raw = sys.argv[0] if sys.argv and sys.argv[0] else sys.executable

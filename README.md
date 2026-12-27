@@ -2,6 +2,8 @@
 
 An open-source, lightweight **Windows, Linux & macOS** controller and modern web/desktop studio for **Ajazz AKP153 / AKP153E / AKP153R** and **Mirabox HSV293**-family LCD macro decks.
 
+**[Website (akp153.stream)](https://akp153.stream)** · **[Documentation](docs/README.md)** · **[Releases](https://github.com/hathym/akp153-studio/releases)**
+
 Built with a zero-dependency pure-Python USB HID driver (`ctypes` over Windows `hid.dll`, native `/dev/hidraw*` on Linux, and native `IOKit.framework` on macOS), a Starlette/Uvicorn real-time WebSocket backend, and a React 19 + TypeScript + [MercuryUI](https://github.com/hathym/MercuryUI) frontend.
 
 > **Disclaimer:** AKP153 Studio is an independent open-source project and is not affiliated with, endorsed by, or associated with Ajazz or Mirabox.
@@ -85,7 +87,11 @@ Browse the complete, illustrated documentation suite in [`docs/`](docs/README.md
 
 ## Quick Start
 
-### Prerequisites
+### Pre-built Binaries
+
+Download standalone executables (no Python installation required) from [GitHub Releases](https://github.com/hathym/akp153-studio/releases) or visit [akp153.stream](https://akp153.stream) for an interactive demo and setup instructions.
+
+### Prerequisites (Running from Source)
 - **Windows 10 / 11**, **Linux** (X11 or Wayland), or **macOS** (Apple Silicon & Intel)
 - **Python 3.11+** (tested on Python 3.13)
 - *(Optional, only for frontend development)* **Node.js 20+**
@@ -188,6 +194,31 @@ npm run build      # Builds production bundle into ../static/
 
 ---
 
+## Standalone Builds, Releases & Landing Page
+
+### Build Standalone Binaries (Nuitka)
+
+```powershell
+python build_exe.py                  # Build frontend + standalone binary for current OS
+python build_exe.py --skip-frontend  # Skip npm build if static/ is already up to date
+```
+
+To package and publish platform binaries (with unified `SHA256SUMS.txt`) to GitHub Releases via the `gh` CLI:
+
+```powershell
+python release.py --version 1.0.0
+```
+
+### Landing Page ([akp153.stream](https://akp153.stream))
+
+The static landing page lives in `docs/` (`index.html`, `landing.css`, `landing.js`, `deck.svg`, and `screenshots/`) and is deployed to Cloudflare Workers static assets via `cloudflare.config.ts` (`docs/.assetsignore` excludes Markdown docs):
+
+```powershell
+cf deploy ./docs
+```
+
+---
+
 ## Security Model
 
 - By default, AKP153 Studio binds strictly to `127.0.0.1` (localhost only).
@@ -214,8 +245,12 @@ akp153-studio/
 ├── run.py                  # CLI entrypoint, Uvicorn server, native window & system tray
 ├── start_studio.bat        # Portable Windows launcher
 ├── start_studio.sh         # Portable Linux & macOS launcher
+├── build_exe.py            # Nuitka standalone executable builder (Windows, Linux, macOS)
+├── release.py              # Local release packager & GitHub Releases publisher
+├── cloudflare.config.ts    # Cloudflare Workers static assets config for akp153.stream
 ├── contrib/
 │   └── 70-akp153-studio.rules  # Linux udev rules for non-root /dev/hidraw access
+├── docs/                   # Illustrated documentation guides & akp153.stream landing page
 ├── backend/
 │   ├── driver.py           # Pure-Python USB HID driver (Windows ctypes, Linux hidraw, macOS IOKit)
 │   ├── engine.py           # Core state, hardware sync, folder/profile lifecycle
@@ -230,6 +265,7 @@ akp153-studio/
 │   ├── icon_packs.py       # .sdIconPack discovery & Zip-Slip-safe importer
 │   ├── window_ctrl.py      # Window & clipboard helpers (Win32, Linux X11/Wayland, macOS)
 │   ├── models.py           # Schema defaults, validation & secret redaction
+│   ├── paths.py            # Portable & frozen-binary path resolution
 │   ├── templates.py        # 1-click starter deck templates
 │   └── tray.py             # System Tray & login autostart (Registry, XDG Autostart, macOS LaunchAgent)
 ├── frontend/               # React 19 + TypeScript + Vite + @mercuryui/ui source

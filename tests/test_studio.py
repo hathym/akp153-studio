@@ -639,6 +639,38 @@ class TestReleaseManagement(unittest.TestCase):
                 bin_member = tf.getmember("AKP153Studio-v1.0.0-linux-x64/AKP153Studio")
                 self.assertEqual(bin_member.mode & 0o755, 0o755)
 
+    def test_appimage_env_path_and_appdir_layout(self) -> None:
+        import sys
+        from unittest.mock import patch
+        import backend.paths as paths
+        import release
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            fake_appimage = tmp_dir / "AKP153Studio-v1.0.0-linux-x86_64.AppImage"
+            fake_appimage.write_bytes(b"appimage")
+            with (
+                patch.object(paths, "is_frozen", return_value=True),
+                patch.dict("os.environ", {"APPIMAGE": str(fake_appimage)}, clear=False),
+            ):
+                self.assertEqual(paths.get_launch_executable(), fake_appimage.resolve())
+
+            if sys.platform != "win32":
+                dist_dir = tmp_dir / "run.dist"
+                dist_dir.mkdir()
+                (dist_dir / "AKP153Studio").write_bytes(b"\x7fELF-bin")
+                (dist_dir / "libfoo.so").write_bytes(b"so")
+                icon = tmp_dir / "icon.png"
+                icon.write_bytes(b"PNG")
+                appdir = release.build_linux_appdir(dist_dir / "AKP153Studio", tmp_dir / "AppDir", icon)
+                self.assertTrue((appdir / "AppRun").is_file())
+                self.assertTrue((appdir / "akp153-studio.desktop").is_file())
+                self.assertTrue((appdir / "akp153-studio.png").is_file())
+                self.assertTrue((appdir / ".DirIcon").is_file())
+                self.assertTrue((appdir / "usr" / "lib" / "akp153-studio" / "AKP153Studio").is_file())
+                self.assertTrue((appdir / "usr" / "lib" / "akp153-studio" / "libfoo.so").is_file())
+                self.assertTrue((appdir / "usr" / "share" / "akp153-studio" / "70-akp153-studio.rules").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

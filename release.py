@@ -43,6 +43,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import urllib.request
 from pathlib import Path
 from typing import Iterable
 
@@ -270,6 +271,140 @@ def package_linux(built_artifact: Path, version: str, arch: str, release_dir: Pa
     return [archive_path]
 
 
+def _ensure_appimagetool(arch: str) -> Path:
+    """Return path to `appimagetool`, downloading the official binary to build/tools/ if absent."""
+    existing = shutil.which("appimagetool")
+    if existing:
+        return Path(existing)
+
+    appimage_arch = "x86_64" if arch == "x64" else ("aarch64" if arch == "arm64" else arch)
+    tools_dir = ROOT / "build" / "tools"
+    tools_dir.mkdir(parents=True, exist_ok=True)
+    tool_path = tools_dir / f"appimagetool-{appimage_arch}.AppImage"
+    if not tool_path.is_file():
+        url = f"https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-{appimage_arch}.AppImage"
+        print(f"==> Downloading appimagetool ({appimage_arch}) from GitHub...", flush=True)
+        urllib.request.urlretrieve(url, tool_path)
+        tool_path.chmod(0o755)
+    return tool_path
+
+
+def build_linux_appdir(
+    built_artifact: Path,
+    appdir: Path,
+    icon_png: Path,
+) -> Path:
+    """Assemble a standard Linux AppDir from a Nuitka --standalone folder or single binary."""
+    if appdir.exists():
+        shutil.rmtree(appdir)
+    app_lib = appdir / "usr" / "lib" / "akp153-studio"
+    app_bin = appdir / "usr" / "bin"
+    app_icons = appdir / "usr" / "share" / "icons" / "hicolor" / "256x256" / "apps"
+    app_share = appdir / "usr" / "share" / "akp153-studio"
+    for d in (app_lib, app_bin, app_icons, app_share):
+        d.mkdir(parents=True, exist_ok=True)
+
+    # Support either Nuitka --standalone dist folder (`run.dist/AKP153Studio`) or a single executable.
+    if built_artifact.is_dir():
+        dist_root = built_artifact
+        bin_name = APP_NAME
+    elif built_artifact.parent.name.endswith(".dist"):
+        dist_root = built_artifact.parent
+        bin_name = built_artifact.name
+    else:
+        dist_root = None
+        bin_name = built_artifact.name
+
+    if dist_root is not None:
+        shutil.copytree(dist_root, app_lib, dirs_exist_ok=True)
+    else:
+        shutil.copy2(built_artifact, app_lib / bin_name)
+
+    target_bin = app_lib / bin_name
+    if not target_bin.is_file():
+        raise FileNotFoundError(f"Expected Linux executable inside AppDir: {target_bin}")
+    target_bin.chmod(0o755)
+
+    # Relative symlink usr/bin/AKP153Studio -> ../lib/akp153-studio/AKP153Studio
+    bin_link = app_bin / APP_NAME
+    if bin_link.exists() or bin_link.is_symlink():
+        bin_link.unlink()
+    os.symlink(f"../lib/akp153-studio/{bin_name}", bin_link)
+
+    # AppRun entrypoint
+    apprun = appdir / "AppRun"
+    apprun.write_text(
+        "#!/bin/sh\n"
+        'HERE="$(dirname "$(readlink -f "$0")")"\n'
+        f'exec "$HERE/usr/lib/akp153-studio/{bin_name}" "$@"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    apprun.chmod(0o755)
+
+    # Desktop entry
+    desktop = appdir / "akp153-studio.desktop"
+    desktop.write_text(
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        "Name=AKP153 Studio\n"
+        "Comment=Open-source desktop controller for Ajazz AKP153 macro decks\n"
+        f"Exec={APP_NAME}\n"
+        "Icon=akp153-studio\n"
+        "Categories=Utility;\n"
+        "Terminal=false\n"
+        f"StartupWMClass={APP_NAME}\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+
+    # App icon (root, .DirIcon, and hicolor theme)
+    if not icon_png.is_file():
+        from backend.tray import save_app_icon_png
+
+        save_app_icon_png(icon_png, size=256)
+    shutil.copy2(icon_png, appdir / "akp153-studio.png")
+    shutil.copy2(icon_png, appdir / ".DirIcon")
+    shutil.copy2(icon_png, app_icons / "akp153-studio.png")
+
+    if UDEV_RULES.is_file():
+        shutil.copy2(UDEV_RULES, app_share / UDEV_RULES.name)
+    if LICENSE_FILE.is_file():
+        shutil.copy2(LICENSE_FILE, app_share / "LICENSE")
+
+    return appdir
+
+
+def package_linux_appimage(
+    built_artifact: Path,
+    version: str,
+    arch: str,
+    release_dir: Path,
+) -> list[Path]:
+    release_dir.mkdir(parents=True, exist_ok=True)
+    appimage_arch = "x86_64" if arch == "x64" else ("aarch64" if arch == "arm64" else arch)
+    out_path = release_dir / f"{APP_NAME}-v{version}-linux-{appimage_arch}.AppImage"
+    if out_path.exists():
+        out_path.unlink()
+
+    tool = _ensure_appimagetool(arch)
+    icon_png = ROOT / "build" / "akp153_studio.png"
+
+    with tempfile.TemporaryDirectory(prefix="akp153-appdir-") as tmp:
+        appdir = build_linux_appdir(built_artifact, Path(tmp) / "AKP153Studio.AppDir", icon_png)
+        env = dict(os.environ)
+        env["ARCH"] = appimage_arch
+        cmd = [str(tool)]
+        if tool.name.endswith(".AppImage"):
+            cmd.append("--appimage-extract-and-run")
+        cmd.extend(["--no-appstream", str(appdir), str(out_path)])
+        print(f"==> Packaging Linux AppImage: {out_path.name}...", flush=True)
+        subprocess.run(cmd, env=env, check=True)
+
+    out_path.chmod(0o755)
+    return [out_path]
+
+
 def package_macos(
     built_app: Path,
     version: str,
@@ -323,11 +458,11 @@ def package_macos(
     return outputs
 
 
-def expected_built_artifact(os_name: str, dist_dir: Path = DIST_DIR) -> Path:
+def expected_built_artifact(os_name: str, dist_dir: Path = DIST_DIR, *, standalone: bool = False) -> Path:
     if os_name == "windows":
-        return dist_dir / f"{APP_NAME}.exe"
+        return dist_dir / "run.dist" / f"{APP_NAME}.exe" if standalone else dist_dir / f"{APP_NAME}.exe"
     if os_name == "linux":
-        return dist_dir / APP_NAME
+        return dist_dir / "run.dist" / APP_NAME if standalone else dist_dir / APP_NAME
     if os_name == "macos":
         return dist_dir / f"{APP_PRODUCT}.app"
     raise RuntimeError(f"Unsupported OS: {os_name}")
@@ -339,11 +474,14 @@ def package_current_platform(
     release_dir: Path,
     *,
     macos_zip: bool = False,
+    linux_appimage: bool = False,
 ) -> list[Path]:
     os_name, arch = detect_platform_tag()
     if os_name == "windows":
         return package_windows(built_artifact, version, arch, release_dir)
     if os_name == "linux":
+        if linux_appimage:
+            return package_linux_appimage(built_artifact, version, arch, release_dir)
         return package_linux(built_artifact, version, arch, release_dir)
     if os_name == "macos":
         return package_macos(built_artifact, version, arch, release_dir, prefer_zip=macos_zip)
@@ -628,6 +766,11 @@ def main() -> None:
     parser.add_argument("--skip-build", action="store_true", help="Reuse existing binary in dist/ instead of recompiling")
     parser.add_argument("--console", action="store_true", help="Build with console window enabled")
     parser.add_argument("--macos-zip", action="store_true", help="Package macOS .app as .zip instead of .dmg")
+    parser.add_argument(
+        "--linux-appimage",
+        action="store_true",
+        help="On Linux, build a self-contained .AppImage (uses Nuitka --standalone + appimagetool)",
+    )
 
     # Optional WSL Linux cross-host build from Windows
     parser.add_argument(
@@ -710,8 +853,9 @@ def main() -> None:
         _run_tests(py_exe)
 
     os_name, arch = detect_platform_tag()
+    use_standalone = bool(args.linux_appimage and os_name == "linux")
     if args.skip_build:
-        built_artifact = expected_built_artifact(os_name, dist_dir=dist_dir)
+        built_artifact = expected_built_artifact(os_name, dist_dir=dist_dir, standalone=use_standalone)
         if not built_artifact.exists():
             raise FileNotFoundError(
                 f"--skip-build was passed, but expected artifact does not exist: {built_artifact}"
@@ -724,10 +868,17 @@ def main() -> None:
             version=version,
             output_dir=dist_dir,
             skip_frontend=args.skip_frontend,
+            standalone_only=use_standalone,
             show_console=args.console,
         )
 
-    packaged = package_current_platform(built_artifact, version, release_dir, macos_zip=args.macos_zip)
+    packaged = package_current_platform(
+        built_artifact,
+        version,
+        release_dir,
+        macos_zip=args.macos_zip,
+        linux_appimage=args.linux_appimage,
+    )
 
     if args.wsl:
         packaged.extend(

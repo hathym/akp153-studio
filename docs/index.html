@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>AKP153 Studio — Open-source macro deck software</title>
-  <meta name="description" content="Control OBS, run Python scripts and build custom key layouts for Ajazz AKP153 and Mirabox HSV293 decks on Windows, Linux and macOS.">
+  <meta name="description" content="Download AKP153 Studio v1.0.0 to control OBS, run Python scripts and build custom key layouts for Ajazz AKP153 and Mirabox HSV293 decks on Windows, Linux and macOS.">
   <meta property="og:image" content="screenshots/studio-main.png">
   <link rel="icon" href="deck.svg">
   <link rel="stylesheet" href="landing.css">
@@ -15,7 +15,7 @@
     <nav class="wrap" aria-label="Main">
       <a class="brand" href="#top"><img src="deck.svg" width="36" height="32" alt="">AKP153 Studio</a>
       <a href="#screenshots">Studio</a>
-      <a href="#install">Install</a>
+      <a href="#install">Download</a>
       <a href="https://github.com/hathym/akp153-studio/tree/main/docs">Docs ↗</a>
       <a class="github" href="https://github.com/hathym/akp153-studio" aria-label="GitHub">
         <svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5a12 12 0 0 0-3.8 23.38c.6.1.82-.26.82-.58v-2.23c-3.34.72-4.04-1.42-4.04-1.42-.55-1.39-1.34-1.76-1.34-1.76-1.09-.75.08-.73.08-.73 1.21.09 1.84 1.24 1.84 1.24 1.07 1.84 2.81 1.31 3.5 1 .11-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.12-.3-.54-1.52.12-3.17 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.65.24 2.87.12 3.17a4.65 4.65 0 0 1 1.24 3.22c0 4.61-2.81 5.62-5.48 5.92.43.37.82 1.1.82 2.23v3.29c0 .32.22.69.83.57A12 12 0 0 0 12 .5Z"/></svg>
@@ -29,7 +29,7 @@
         <h1>AKP153<br>Studio<span>.</span></h1>
         <p>Open-source software for Ajazz AKP153 and Mirabox HSV293 decks. Switch OBS scenes, mute your mic, or run a Python script with one press.</p>
         <div class="actions">
-          <a class="primary" href="#install">Get started <span>↓</span></a>
+          <a class="primary" href="#install">Download v1.0.0 <span>↓</span></a>
           <a href="https://github.com/hathym/akp153-studio"><b>&lt;/&gt;</b> View source</a>
         </div>
         <small>Windows &nbsp;·&nbsp; Linux &nbsp;·&nbsp; macOS</small>
@@ -58,6 +58,64 @@
         <output></output>
       </div>
     </section>
+    <section class="wrap downloads" id="install">
+      <div class="setup">
+        <div>
+          <h2>Download v1.0.0</h2>
+          <p>These builds include Python. Close the vendor app before starting Studio.</p>
+          <div class="release-links">
+            <a href="https://github.com/hathym/akp153-studio/releases/tag/v1.0.0">Release notes ↗</a>
+            <a href="https://github.com/hathym/akp153-studio/releases/download/v1.0.0/SHA256SUMS.txt">SHA256 checksums ↗</a>
+          </div>
+        </div>
+        <ul class="builds">
+          <li>
+            <strong>Windows <small>x64</small></strong>
+            <a href="https://github.com/hathym/akp153-studio/releases/download/v1.0.0/AKP153Studio-v1.0.0-windows-x64.exe" aria-label="Download Windows x64 EXE">.exe ↓</a>
+          </li>
+          <li>
+            <strong>Linux <small>x64</small></strong>
+            <a href="https://github.com/hathym/akp153-studio/releases/download/v1.0.0/AKP153Studio-v1.0.0-linux-x86_64.AppImage" aria-label="Download Linux x64 AppImage">AppImage ↓</a>
+            <a href="https://github.com/hathym/akp153-studio/releases/download/v1.0.0/AKP153Studio-v1.0.0-linux-x64.tar.gz" aria-label="Download Linux x64 archive">.tar.gz ↓</a>
+          </li>
+          <li>
+            <strong>macOS <small>Apple Silicon</small></strong>
+            <a href="https://github.com/hathym/akp153-studio/releases/download/v1.0.0/AKP153Studio-v1.0.0-macos-arm64.dmg" aria-label="Download macOS Apple Silicon DMG">.dmg ↓</a>
+          </li>
+        </ul>
+      </div>
+      <details>
+        <summary>Run from source (including Intel Macs)</summary>
+        <div class="setup">
+          <div>
+            <h3>Developer setup</h3>
+            <p>Install Git and Python 3.11+, then close the vendor app. Choose your platform and run the commands in your terminal.</p>
+            <p>Studio opens at <code>127.0.0.1:8765</code>. You can try it without a deck connected.</p>
+            <a id="hardware" href="https://github.com/hathym/akp153-studio/blob/main/docs/getting-started.md#supported-hardware">Check supported models ↗</a>
+          </div>
+          <div class="terminal">
+            <div class="row">
+              <div class="platforms" role="group" aria-label="Operating system">
+                <button aria-pressed="true">Windows</button>
+                <button aria-pressed="false">Linux</button>
+                <button aria-pressed="false">macOS</button>
+              </div>
+              <button id="copy">Copy</button>
+            </div>
+            <pre><code>git clone https://github.com/hathym/akp153-studio.git
+cd akp153-studio
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe run.py</code></pre>
+            <div class="notes" aria-live="polite">
+              <div>Use PowerShell on Windows 10 or 11.</div>
+              <div hidden>Using a physical deck? <a href="https://github.com/hathym/akp153-studio#linux-install--run">Install the udev rules</a> and reconnect the deck.</div>
+              <div hidden>On Apple Silicon or Intel, allow Input Monitoring for Terminal or Python if macOS blocks deck input.</div>
+            </div>
+          </div>
+        </div>
+      </details>
+    </section>
     <section class="wrap studio" id="screenshots">
       <div class="row">
         <h2>Inside Studio</h2>
@@ -72,34 +130,6 @@
         <a id="streaming" href="https://github.com/hathym/akp153-studio/blob/main/docs/obs-and-audio.md">OBS &amp; audio ↗</a>
         <a id="scripting" href="https://github.com/hathym/akp153-studio/blob/main/docs/ai-and-python-sdk.md">Python SDK &amp; AI ↗</a>
         <a href="https://github.com/hathym/akp153-studio/blob/main/docs/widgets-reference.md">Live widgets ↗</a>
-      </div>
-    </section>
-    <section class="wrap setup" id="install">
-      <div>
-        <h2>Run locally</h2>
-        <p>Install Git and Python 3.11+, then close the vendor app. Choose your platform and run the commands in your terminal.</p>
-        <p>Studio opens at <code>127.0.0.1:8765</code>. You can try it without a deck connected.</p>
-        <a id="hardware" href="https://github.com/hathym/akp153-studio/blob/main/docs/getting-started.md#supported-hardware">Check supported models ↗</a>
-      </div>
-      <div class="terminal">
-        <div class="row">
-          <div class="platforms" role="group" aria-label="Operating system">
-            <button aria-pressed="true">Windows</button>
-            <button aria-pressed="false">Linux</button>
-            <button aria-pressed="false">macOS</button>
-          </div>
-          <button id="copy">Copy</button>
-        </div>
-        <pre><code>git clone https://github.com/hathym/akp153-studio.git
-cd akp153-studio
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe run.py</code></pre>
-        <div class="notes" aria-live="polite">
-          <div>Use PowerShell on Windows 10 or 11.</div>
-          <div hidden>Using a physical deck? <a href="https://github.com/hathym/akp153-studio#linux-install--run">Install the udev rules</a> and reconnect the deck.</div>
-          <div hidden>On Apple Silicon or Intel, allow Input Monitoring for Terminal or Python if macOS blocks deck input.</div>
-        </div>
       </div>
     </section>
   </main>

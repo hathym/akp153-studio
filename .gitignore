@@ -27,6 +27,7 @@ data/
 .pytest_cache/
 frontend/dist/
 .vite/
+.cloudflare/
 
 # OS & editor artifacts
 .DS_Store

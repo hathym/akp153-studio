@@ -70,7 +70,7 @@ p {font-size:clamp(17px,1.4vw,20px);line-height:1.55;color:#51514b;max-width:23e
 .hint svg {vertical-align:baseline;margin-bottom:-6px}
 output {position:absolute;top:calc(100% + 13px);left:3%;font-size:13px}
 
-.studio,.setup,footer {border-top:1px solid var(--line);padding:56px 0}
+.studio,footer {border-top:1px solid var(--line);padding:56px 0}
 .row {justify-content:space-between;gap:15px}
 h2 {font-size:clamp(32px,3.6vw,52px);letter-spacing:-.065em}
 .browse {gap:8px}
@@ -114,7 +114,7 @@ footer span {margin-right:auto}
   .profiles button {padding:8px 9px}
   .hint {font-size:14px}
   .hint svg {width:26px;height:31px}
-  .studio,.setup,footer {padding:34px 0}
+  .studio,footer {padding:34px 0}
   .studio .row {display:block}
   .browse {margin-top:16px}
   .browse span {margin-right:auto}
@@ -142,4 +142,32 @@ footer span {margin-right:auto}
   .platforms {gap:10px}
   pre {padding:14px;font-size:12px}
   .notes {padding:0 14px 14px}
+}
+
+.downloads {border-top:1px solid var(--line);padding:48px 0}
+.release-links,.builds li {display:flex;align-items:center;gap:18px}
+.release-links {font-size:14px;flex-wrap:wrap}
+.builds {margin:0;padding:0}
+.builds li {padding:12px 0;min-height:64px}
+.builds li+li {border-top:1px solid var(--line)}
+.builds strong {margin-right:auto;font-size:19px;letter-spacing:-.03em}
+.builds small {font:14px var(--mono);color:#686862;margin-left:6px;white-space:nowrap}
+.builds a {font:600 15px var(--mono);padding:10px 0;white-space:nowrap}
+.builds a:hover {text-decoration:underline;text-underline-offset:4px}
+.downloads details {margin-top:24px;border-top:1px solid var(--line)}
+.downloads summary {padding-top:24px;cursor:pointer;font-weight:600}
+.downloads summary:hover {color:#b7320b}
+.downloads details .setup {padding-top:28px}
+.downloads h3 {margin:0;font-size:24px;letter-spacing:-.04em}
+@media(max-width:940px){
+  .downloads {padding:34px 0}
+  .downloads .setup {gap:20px}
+}
+@media(max-width:500px){
+  .builds li {gap:12px}
+  .builds strong {font-size:17px}
+  .builds small {display:block;margin:4px 0 0;font-size:12px}
+  .builds a {font-size:13px}
+  .downloads summary {font-size:14px}
+  .actions {flex-wrap:wrap}
 }
