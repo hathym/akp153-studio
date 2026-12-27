@@ -190,6 +190,8 @@ Open **Settings → Appearance** to personalize the Studio interface and back up
 - **Accent Material:** Choose from MercuryUI's tactile accent color swatches.
 - **Expression Level:** `Essential`, `Expressive`, or `Experimental` UI motion & surface feel.
 - **Tactile Web Audio Micro-Sounds:** Toggle subtle acoustic UI feedback clicks.
+### Local backups
+
 - **Configuration Backup (JSON)** in **Settings > Appearance** exports profiles and settings. The export clears the AI API key, OBS password and companion token. Review scripts, webhook headers and plugin settings for private information before sharing. Import replaces the configuration after validation.
 - **Local recovery** keeps the previous five changed configurations in the `backups` folder beside `config.json`. These copies include credentials. Choose a timestamp in **Settings > Appearance** to restore a copy. Studio saves the current configuration first. Uploaded assets and installed plugins are separate from configuration backups.
 - **Startup recovery** preserves invalid files as `config-invalid-<timestamp>.json` and restores the newest usable copy. If none is available, Studio loads defaults and displays a recovery notice.
@@ -199,6 +201,10 @@ Open **Settings → Appearance** to personalize the Studio interface and back up
 
 [← Getting Started](getting-started.md) · [Next: Actions Reference (26 Types) →](actions-reference.md)
 
+## Weekly switches and shared values
+
+Open **Profiles > Automation** to add a switch, pause a schedule or edit a variable. Studio uses the host computer's local clock. A scheduled switch pauses foreground app switching for one minute. [See the workflow examples](workflows.md).
+
 ## Global shortcuts
 
 In the key inspector, expand **Global shortcut**. On Windows choose a combination to trigger the key while its page or folder is visible, including when Studio is minimized. Choose **Unassigned** to release it. Duplicate assignments on the same page are rejected. If another application owns the combination, Studio reports it in the activity log. Copying a key clears the copy's binding.
@@ -207,6 +213,6 @@ On Linux, assign the displayed command to a custom keyboard shortcut in desktop 
 
 ## Sharing one profile
 
-In **Profiles**, choose **Export** beside a profile to save a `.akp153profile` file. The 32 MiB limit includes encoded icons. Packages include pages, folders, both visual states, embedded raster icons and plugin identifiers. Studio leaves out global settings, automatic application matching and global shortcuts. Review the file for private scripts, webhook URLs, headers and plugin settings before sharing.
+In **Profiles**, choose **Export** beside a profile to save a `.akp153profile` file. The 32 MiB limit includes encoded icons. Packages include pages, folders, both visual states, embedded raster icons and plugin identifiers. Studio leaves out global settings, automatic application matching, global shortcuts, weekly schedules and the local variable store. A shared key can still read or change a local variable by name. Review the file for private scripts, webhook URLs, headers and plugin settings before sharing.
 
 Choose **Import profile** and check the preview. Only import files from sources you trust. Profiles may contain executable actions and live Python widgets. Import adds an inactive copy with fresh IDs, leaving the active deck in place. Install listed plugins separately and check local paths, external profile links and audio files before use.

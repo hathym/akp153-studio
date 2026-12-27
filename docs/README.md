@@ -1,8 +1,14 @@
 # AKP153 Studio Documentation
 
-> **An open-source, lightweight Windows, Linux & macOS controller and modern desktop/web studio for Ajazz AKP153 / AKP153E / AKP153R and Mirabox HSV293-family LCD macro decks.**
+These guides cover **1.4.0** on Windows, Linux and macOS. [Download 1.4.0 and view checksums](https://github.com/hathym/akp153-studio/releases/tag/v1.4.0).
 
-Built with a zero-dependency pure-Python USB HID driver (`ctypes` over Windows `hid.dll`, native `/dev/hidraw*` on Linux, and `IOKit.framework` on macOS), a real-time Starlette/Uvicorn WebSocket backend, an OpenAction / Elgato Stream Deck plugin host, and a React 19 + TypeScript + [MercuryUI](https://github.com/hathym/MercuryUI) frontend.
+| I want to... | Start here |
+| --- | --- |
+| Connect a deck or try Studio without one | [Installation and USB setup](getting-started.md) |
+| Use an existing layout | [Community gallery](community-gallery.md) or [import a shared profile](workspace-and-deck.md#sharing-one-profile) |
+| Display a score, branch on OBS status or switch profiles at a set time | [Variables, conditions and schedules](workflows.md) |
+| Recover a layout after an edit | [Local backups](workspace-and-deck.md#local-backups) |
+| Install or update an OpenAction plugin | [Plugin guide](plugins.md) |
 
 ![AKP153 Studio — Main Workspace & Live Widgets](screenshots/studio-main.png)
 
@@ -29,9 +35,9 @@ Built with a zero-dependency pure-Python USB HID driver (`ctypes` over Windows `
 
 | Pillar | Highlights |
 | :--- | :--- |
-| **Pure-Python USB HID Driver** | Zero external native DLLs (`ctypes` over Windows `hid.dll` / `setupapi.dll`); supports 8 Ajazz & Mirabox variants, multi-device switching, live brightness, sleep/wake, full-deck wallpaper slicing, and sleep screensavers. |
+| **Pure-Python USB HID Driver** | Uses Windows HID, Linux `hidraw` or macOS IOKit. Supports eight Ajazz and Mirabox variants, multi-device switching, live brightness, sleep/wake, full-deck wallpaper slicing, and sleep screensavers. |
 | **Modern Studio Workspace** | Live hardware mirror (15 tactile 95×95 keys + 3 side 82×82 tiles), drag-and-drop rearrangement, searchable Action Library, Dark (Ink) & Light (Milk) themes, Quick Command Palette (`Ctrl+K`), 30-step Undo/Redo, and cross-page Copy/Paste. |
-| **29 Action Types** | Python scripts, Shell/PowerShell, Hotkeys & Push-to-Talk, Unicode typing, Mouse macros, Window Manager, Per-App Audio Mixer, Playback Switcher, Soundboard, OBS WebSocket v5, AI Prompt & Vision, HTTP Webhooks, UDP packets, Multi-Actions, OpenAction/Elgato Plugins, and Nested Sub-Folders. |
+| **29 Action Types** | Python scripts, Shell/PowerShell, Hotkeys & Push-to-Talk, Unicode typing, Mouse macros, Window Manager, Per-App Audio Mixer, Playback Switcher, Soundboard, OBS WebSocket v5, AI Prompt & Vision, HTTP Webhooks, UDP packets, Multi-Actions, Change Variable, If / Else, OpenAction/Elgato Plugins, and Nested Sub-Folders. |
 | **OpenAction & Elgato Plugins** | Built-in 220+ OpenAction Marketplace catalog (1-click install), `.streamDeckPlugin`/`.openActionPlugin` import, Node.js + native `CodePaths` runtimes, dynamic SVG `setImage` (`resvg-py`), and embedded HTML Property Inspectors. |
 | **18 Live Widgets** | Real-time Clock, Tear-off Calendar, Live Weather, World Clock, Stopwatch, Countdown Timer, Windows SMTC Now Playing with album art, CPU/RAM/NVIDIA GPU/Disk/Battery/Network telemetry, Live Audio Spectrum, Note/Counter, and Custom Python Live Widgets. |
 | **OpenAI-Compatible AI** | Works with cloud or 100% local LLMs (Ollama, LM Studio). Includes 1-tap text/vision keys, AI Studio (Single Key, 18-Key Profile, Auto-Style Page), Python AI Copilot, and `ask_ai()` inside custom scripts. |

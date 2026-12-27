@@ -2,20 +2,25 @@
 
 # Getting Started & Hardware Setup
 
-Get AKP153 Studio running on Windows in under two minutes, connect your physical macro deck, and configure startup options.
+Close the vendor application so Studio can open the deck. You can also try the editor without a USB device.
 
----
+## Install a packaged build
 
-## Prerequisites
+[Download the latest release](https://github.com/hathym/akp153-studio/releases/latest). These builds include Python.
 
-| Requirement | Details |
-| :--- | :--- |
-| **Operating System** | Windows 10 or Windows 11 (x64) |
-| **Python** | Python **3.11+** (tested on Python 3.13) |
-| **Hardware** *(Optional)* | Any supported Ajazz AKP153 or Mirabox HSV293-family deck. You can also explore the full Studio UI and Wireless Touch Deck without hardware attached. |
-| **Node.js** *(Dev only)* | Node.js **20+** — only required if modifying the React frontend in `frontend/` (a compiled bundle already ships in `static/`). |
+- **Windows x64**. Run the `.exe` file.
+- **Linux x64**. [Install the udev rules](../README.md#linux-install--run) and reconnect the deck. Make the AppImage executable in file properties, or extract the archive and run `./AKP153Studio`.
+- **macOS on Apple Silicon**. Open the disk image and drag Studio to Applications. Allow Input Monitoring for deck input and Accessibility for keyboard actions if prompted. On Intel Macs, [run from source](../README.md#macos-install--run).
 
----
+## Try a layout
+
+Go to **Profiles > Community**, choose a layout and select **Add to My Profiles**. In **My Profiles**, choose **Use**. The gallery works offline. For a first automation in 1.4.0, add [Score counter](workflows.md#try-a-counter) from the Action Library.
+
+## Source prerequisites
+
+- Windows 10 or 11, Linux or macOS
+- Python 3.11 or newer and Git
+- Node.js 22 or newer for frontend development and tests. The repository includes compiled assets in `static/`. Some JavaScript plugins also require Node.js.
 
 ## Supported Hardware
 
@@ -41,41 +46,30 @@ AKP153 Studio communicates directly with the deck over Windows USB HID (`hid.dll
 
 ---
 
-## Installation
+## Run from source
 
-### 1. Clone the Repository
-
-```powershell
+```sh
 git clone https://github.com/hathym/akp153-studio.git
 cd akp153-studio
 ```
 
-### 2. Create a Virtual Environment & Install Dependencies
+### Windows PowerShell
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe run.py
 ```
 
-Key dependencies installed from `requirements.txt`:
-- **Backend & Networking:** `starlette`, `uvicorn`, `python-multipart`, `httpx`, `websockets`
-- **Rendering, QR & Telemetry:** `Pillow`, `psutil`, `segno`
-- **Windows Integration:** `pystray`, `pycaw`, `comtypes`, `winrt-Windows.Media.Control`, `winrt-Windows.Storage.Streams`
+### Linux and macOS
 
-### 3. Launch AKP153 Studio
-
-```powershell
-python run.py
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python run.py
 ```
 
-Or simply double-click **`start_studio.bat`**, which automatically prefers `py -3.13`, falls back to `py -3` or `python`, and forwards any command-line arguments.
-
-On startup, AKP153 Studio:
-1. Starts the local web server at **`http://127.0.0.1:8765`**.
-2. Opens the Studio UI in your default browser.
-3. Adds an **AKP153 Studio** icon to the Windows System Tray.
-4. Automatically detects and connects to your USB HID macro deck (and retries every 2 seconds if plugged in later).
+Studio starts a local server at `http://127.0.0.1:8765` and looks for a deck every two seconds. Use `run.py --browser` with the same Python executable to open the browser interface.
 
 ![AKP153 Studio — Main Workspace](screenshots/studio-main.png)
 

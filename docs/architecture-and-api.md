@@ -30,7 +30,7 @@ flowchart TB
 
     subgraph Workers ["Background Threads & Native Controllers"]
         HID["HID Thread (_hid_loop)<br/>driver.py (hid.dll ctypes)"]
-        TICK["Telemetry & Auto-Switch<br/>(_ticker_loop, 1 Hz)"]
+        TICK["Telemetry, schedules & auto-switch<br/>(_ticker_loop, 1 Hz)"]
         ANIM["GIF & Spectrum Loop<br/>(_anim_loop, 4 FPS on demand)"]
         OBS["ObsTallyMonitor<br/>(obs_ctrl.py, WS v5)"]
         COM["STA COM Audio Worker<br/>(audio_ctrl.py, pycaw)"]
@@ -111,7 +111,7 @@ Base URL: `http://127.0.0.1:8765` (localhost-only unless explicitly listed in th
 | Method | Endpoint | Description |
 | :---: | :--- | :--- |
 | `GET` | `/api/state` | Full Studio state (device, config, active profile/page/slots, previews, toggles, logs, icons, icon packs, OBS tally, metadata). |
-| `PUT` | `/api/slots/{key}` | Create or update slot `0..17` in the active page/folder. |
+| `PUT` | `/api/slots/{key}` | Update a key from 0 to 17. Send `{"target":{"profile":"prof_id","page":"page_id","folders":[]},"slot":{...}}` to reject a stale edit with HTTP 409. |
 | `DELETE` | `/api/slots/{key}` | Clear slot `0..17`. |
 | `POST` | `/api/slots/swap` | Swap or copy slots (`{"src": 0, "dst": 1, "copy": false}`). |
 | `POST` | `/api/slots/{key}/trigger` | Execute slot action (`{"long": false}` for short press or `{"long": true}` for long press). |
@@ -119,11 +119,24 @@ Base URL: `http://127.0.0.1:8765` (localhost-only unless explicitly listed in th
 | `POST` | `/api/brightness` | Set hardware brightness (`{"value": 80}`). |
 | `POST` | `/api/sleep` | Toggle or set sleep state (`{"sleep": true \| false}` or empty body to toggle). |
 
+### Workflow state (localhost only)
+
+| Method | Endpoint | Request |
+| --- | --- | --- |
+| `POST` | `/api/variables` | `{"name":"score","operation":"add","value":"1"}`. Operations are `set`, `add`, `toggle` and `clear`. Send values as strings. |
+| `POST` | `/api/profiles/{pid}/schedules` | `{"previous":[],"schedules":[{"days":[0,1,2,3,4],"time":"09:00","enabled":true}]}` |
+
+Local `GET /api/state` and WebSocket state messages contain a top-level `variables` map. LAN clients receive rendered tiles but do not receive this map. The local store is separate from configuration backups.
+
+Send the profile's existing `schedules` as `previous` and the complete replacement list as `schedules`. Use Monday = 0 through Sunday = 6 and local 24-hour time. Stale edits and overlapping enabled rules return HTTP 400. [Read the scheduling rules](workflows.md#weekly-profile-switches).
+
 ### Profiles, Pages & Folders
 
 | Method | Endpoint | Description |
 | :---: | :--- | :--- |
 | `POST` | `/api/profiles` | Create blank profile (`{"name": "VS Code", "app_match": "code.exe"}`). |
+| `GET` | `/api/profiles/{pid}/export` | Download a single profile with embedded icons. |
+| `POST` | `/api/profiles/import` | Send a JSON profile package to add an inactive copy. Maximum 32 MiB. |
 | `POST` | `/api/profiles/template` | Create profile from template (`{"template_id": "obs_studio"}`). |
 | `PATCH` | `/api/profiles/{pid}` | Rename profile or update `app_match`. |
 | `DELETE` | `/api/profiles/{pid}` | Delete profile (at least 1 profile is always retained). |
@@ -153,6 +166,8 @@ Base URL: `http://127.0.0.1:8765` (localhost-only unless explicitly listed in th
 | `GET` | `/api/network/companion` | Get LAN IP, companion URL (with token), and inline QR SVG. |
 | `PATCH` | `/api/settings` | Update general, OBS, LLM, wallpaper, screensaver, startup, or LAN settings. |
 | `GET` | `/api/config/export` | Download JSON config backup (secrets redacted by default; `?include_secrets=1` on localhost). |
+| `GET` | `/api/config/backups` | List local backup filenames, newest first. |
+| `POST` | `/api/config/backups/{backup}` | Restore a listed backup, saving the current configuration first. |
 | `POST` | `/api/config/import` | Replace and validate Studio configuration from JSON. |
 | `POST` | `/api/logs/clear` | Clear Activity Console log buffer. |
 | `POST` | `/api/open-browser` | Open Studio URL in default system browser. |
@@ -167,6 +182,8 @@ Base URL: `http://127.0.0.1:8765` (localhost-only unless explicitly listed in th
 | `POST` | `/api/plugins/import-local` | Copy a discovered external plugin folder into `data/plugins/`. |
 | `GET` | `/api/plugins/catalog` | Search the official `OpenActionAPI/plugins` Marketplace catalog (`?q=...&refresh=1`). |
 | `POST` | `/api/plugins/catalog/install` | 1-click download and install a plugin by ID from the OpenAction Marketplace (`{"id": "..."}`). |
+| `POST` | `/api/plugins/updates/check` | Send the installed plugin folder ID as `{"id":"example.sdPlugin"}` to compare versions and obtain the archive digest. |
+| `POST` | `/api/plugins/updates/apply` | Send `id` and the reviewed `digest` to install a newer matching archive. |
 | `POST` | `/api/plugins/runtime/refresh` | Re-detect local Node.js runtime version and path. |
 | `POST` | `/api/plugins/{plugin_id}/enable` | Enable or disable a plugin (`{"enabled": true \| false}`). |
 | `POST` | `/api/plugins/{plugin_id}/auto-start` | Toggle launch-on-startup for a plugin (`{"auto_start": true \| false}`). |

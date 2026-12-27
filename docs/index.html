@@ -4,8 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>AKP153 Studio — Open-source macro deck software</title>
-  <meta name="description" content="Download AKP153 Studio to control OBS, run OpenAction & Elgato Stream Deck plugins, execute Python scripts, and build custom key layouts for Ajazz AKP153 and Mirabox HSV293 decks on Windows, Linux and macOS.">
-  <meta property="og:image" content="screenshots/studio-main.png">
+  <meta name="description" content="Control OBS, run scripts and schedule profiles on Ajazz AKP153 and Mirabox HSV293 decks. Free and open source for Windows, Linux and macOS.">
+  <link rel="canonical" href="https://akp153.stream/">
+  <meta property="og:title" content="AKP153 Studio | Open-source macro deck software">
+  <meta property="og:description" content="Try the interactive deck, explore community layouts and build your own controls for streaming and coding.">
+  <meta property="og:image" content="https://akp153.stream/screenshots/studio-main.png">
   <link rel="icon" href="deck.svg">
   <link rel="stylesheet" href="landing.css">
   <script defer src="landing.js"></script>
@@ -27,9 +30,9 @@
     <section class="hero wrap">
       <div class="intro">
         <h1>AKP153<br>Studio<span>.</span></h1>
-        <p>Open-source software for Ajazz AKP153 and Mirabox HSV293 decks. Switch OBS scenes, mute your mic or run a Python script with one press.</p>
+        <p>Switch OBS scenes, mute your mic or run a script from your Ajazz AKP153 or Mirabox HSV293. Free and open source.</p>
         <div class="actions">
-          <a class="primary" href="#install">Download v1.1.0 <span>↓</span></a>
+          <a class="primary" href="#install">Download <span>↓</span></a>
           <a href="https://github.com/hathym/akp153-studio"><b>&lt;/&gt;</b> View source</a>
         </div>
         <small>Windows &nbsp;·&nbsp; Linux &nbsp;·&nbsp; macOS</small>
@@ -43,7 +46,7 @@
           <div class="keys"></div>
           <div class="lcd">
             <div><time></time><small id="date"></small></div>
-            <div><small>CPU</small><strong>24%</strong><i></i></div>
+            <div><small id="meter-label">SCORE</small><strong id="meter-value">0</strong><i></i></div>
             <div><small>SESSION</small><strong id="timer">00:00</strong><em>STANDBY</em></div>
           </div>
         </div>
@@ -55,35 +58,48 @@
             <svg width="49" height="45" viewBox="0 0 49 45" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 39Q39 38 38 5M29 17L38 4L46 17"/></svg>
           </div>
         </div>
-        <output></output>
+        <output aria-live="polite"></output>
       </div>
     </section>
     <section class="wrap downloads" id="install">
       <div class="setup">
         <div>
-          <h2>Download v1.1.0</h2>
-          <p>New in this release — browse 220+ plugins in the built-in OpenAction Marketplace or <a href="https://github.com/hathym/akp153-studio/blob/main/docs/plugins.md">import unencrypted Elgato Stream Deck plugins</a>.</p>
+          <h2>Download <span class="build-version">v1.4.0</span></h2>
+          <p>Start with a <a href="https://github.com/hathym/akp153-studio/blob/main/docs/community-gallery.md">community layout</a> for recording, coding or presentations. Add your own keys and share the profile with its icons.</p>
           <p>These builds include Python. Close the vendor app before starting Studio.</p>
           <div class="release-links">
-            <a href="https://github.com/hathym/akp153-studio/releases/tag/v1.1.0">Release notes ↗</a>
-            <a href="https://github.com/hathym/akp153-studio/releases/download/v1.1.0/SHA256SUMS.txt">SHA256 checksums ↗</a>
+            <a href="https://github.com/hathym/akp153-studio/releases/tag/v1.4.0">Release notes ↗</a>
+            <a href="https://github.com/hathym/akp153-studio/releases/download/v1.4.0/SHA256SUMS.txt">SHA256 checksums ↗</a>
           </div>
         </div>
         <ul class="builds">
           <li>
             <strong>Windows <small>x64</small></strong>
-            <a href="https://github.com/hathym/akp153-studio/releases/download/v1.1.0/AKP153Studio-v1.1.0-windows-x64.exe" aria-label="Download Windows x64 EXE">.exe ↓</a>
+            <a href="https://github.com/hathym/akp153-studio/releases/download/v1.4.0/AKP153Studio-v1.4.0-windows-x64.exe" aria-label="Download Windows x64 EXE">.exe ↓</a>
           </li>
           <li>
             <strong>Linux <small>x64</small></strong>
-            <a href="https://github.com/hathym/akp153-studio/releases/download/v1.1.0/AKP153Studio-v1.1.0-linux-x86_64.AppImage" aria-label="Download Linux x64 AppImage">AppImage ↓</a>
-            <a href="https://github.com/hathym/akp153-studio/releases/download/v1.1.0/AKP153Studio-v1.1.0-linux-x64.tar.gz" aria-label="Download Linux x64 archive">.tar.gz ↓</a>
+            <a href="https://github.com/hathym/akp153-studio/releases/download/v1.4.0/AKP153Studio-v1.4.0-linux-x86_64.AppImage" aria-label="Download Linux x64 AppImage">AppImage ↓</a>
+            <a href="https://github.com/hathym/akp153-studio/releases/download/v1.4.0/AKP153Studio-v1.4.0-linux-x64.tar.gz" aria-label="Download Linux x64 archive">.tar.gz ↓</a>
           </li>
           <li>
             <strong>macOS <small>Apple Silicon</small></strong>
-            <a href="https://github.com/hathym/akp153-studio/releases/download/v1.1.0/AKP153Studio-v1.1.0-macos-arm64.dmg" aria-label="Download macOS Apple Silicon DMG">.dmg ↓</a>
+            <a href="https://github.com/hathym/akp153-studio/releases/download/v1.4.0/AKP153Studio-v1.4.0-macos-arm64.dmg" aria-label="Download macOS Apple Silicon DMG">.dmg ↓</a>
           </li>
         </ul>
+      </div>
+      <div class="workflow setup" id="automation">
+        <div>
+          <small id="workflow-version">New in v1.4.0</small>
+          <h3>One counter, two displays</h3>
+          <p>Tap Score on the demo deck. The key and the side display read the same variable. Hold the key to reset it.</p>
+          <a href="#top" id="try-score">Try the counter &uarr;</a>
+        </div>
+        <div>
+          <p>In Studio, add <strong>Score counter</strong> from the Action Library. Put <code>{{score}}</code> in a second key's subtitle to mirror the count.</p>
+          <p>Use <strong>If / Else</strong> to pick an action based on the score or OBS status. Under <strong>Profiles &gt; Automation</strong>, schedule your switch from Work to Stream.</p>
+          <a href="https://github.com/hathym/akp153-studio/blob/main/docs/workflows.md">Read the workflow guide &nearr;</a>
+        </div>
       </div>
       <details open>
         <summary>Run from source (including Intel Macs)</summary>
@@ -128,6 +144,8 @@ python -m venv .venv
       </div>
       <a class="preview" href="screenshots/studio-main.png"><img src="screenshots/studio-main.png" alt="Studio workspace with the deck, key editor and activity console"></a>
       <div class="guides">
+        <a href="#automation">Automation &uarr;</a>
+        <a href="https://github.com/hathym/akp153-studio/blob/main/docs/community-gallery.md">Community gallery &nearr;</a>
         <a id="plugins" href="https://github.com/hathym/akp153-studio/blob/main/docs/plugins.md">OpenAction &amp; Elgato plugins ↗</a>
         <a id="streaming" href="https://github.com/hathym/akp153-studio/blob/main/docs/obs-and-audio.md">OBS &amp; audio ↗</a>
         <a id="scripting" href="https://github.com/hathym/akp153-studio/blob/main/docs/ai-and-python-sdk.md">Python SDK &amp; AI ↗</a>

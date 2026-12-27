@@ -1,16 +1,20 @@
 # AKP153 Studio
 
-An open-source, lightweight **Windows, Linux & macOS** controller and modern web/desktop studio for **Ajazz AKP153 / AKP153E / AKP153R** and **Mirabox HSV293**-family LCD macro decks.
+Turn an **Ajazz AKP153, AKP153E, AKP153R or Mirabox HSV293** into a control panel for streaming, coding and everyday shortcuts. Switch OBS scenes, mute your mic or run a Python script from a key. Studio runs on Windows, Linux and macOS.
 
-**[Website (akp153.stream)](https://akp153.stream)** · **[Documentation](docs/README.md)** · **[Releases](https://github.com/hathym/akp153-studio/releases)**
+**[Download the latest release](https://github.com/hathym/akp153-studio/releases/latest)** / **[Try the interactive deck](https://akp153.stream)** / **[Run from source](#quick-start)** / **[Documentation](docs/README.md)**
 
-Built with a zero-dependency pure-Python USB HID driver (`ctypes` over Windows `hid.dll`, native `/dev/hidraw*` on Linux, and native `IOKit.framework` on macOS), a Starlette/Uvicorn real-time WebSocket backend, and a React 19 + TypeScript + [MercuryUI](https://github.com/hathym/MercuryUI) frontend.
+![Studio workspace showing the deck, key editor and live widgets](docs/screenshots/studio-main.png)
 
-> **Disclaimer:** AKP153 Studio is an independent open-source project and is not affiliated with, endorsed by, or associated with Ajazz or Mirabox.
+## What's new in 1.4.0
 
-![AKP153 Studio — Main Workspace & Live Widgets](docs/screenshots/studio-main.png)
+Try **Score counter** in the Action Library. Tap the key to add one, hold it to reset on protocol v3 decks, then put `{{score}}` in another key's subtitle. Both keys show the same count, even after restarting Studio.
 
----
+- **Change Variable** stores text, increments counters and toggles flags across profiles.
+- **If / Else** chooses an action using a variable or OBS status. Multi-action steps can check the same conditions.
+- **Profiles > Automation** manages values and switches profiles on selected weekdays. Set Work for 09:00 and Stream for 18:30.
+
+[Build your first workflow](docs/workflows.md) or [start with a community profile](docs/community-gallery.md). [Read the 1.4.0 release notes](https://github.com/hathym/akp153-studio/releases/tag/v1.4.0).
 
 ## Documentation
 
@@ -21,6 +25,8 @@ Browse the complete, illustrated documentation suite in [`docs/`](docs/README.md
 | **[Documentation Home](docs/README.md)** | Full feature matrix, visual tour, and architecture overview |
 | **[Getting Started & Hardware Setup](docs/getting-started.md)** | Install, supported VID/PID decks, CLI flags, system tray & auto-start |
 | **[Studio Workspace, Tile Designer & Profiles](docs/workspace-and-deck.md)** | Deck layout, Action Library, Tile Designer, `.sdIconPack`, GIFs, 2-State & Long-Press, Profiles, Templates, Sub-Folders, Wallpapers & Shortcuts |
+| **[Variables, conditions and schedules](docs/workflows.md)** | Build a counter, choose between two actions and schedule profile changes |
+| **[Community gallery](docs/community-gallery.md)** | Preview a layout, import an inactive copy or contribute a profile |
 | **[Actions Reference (29 Types)](docs/actions-reference.md)** | All 29 action types with parameters, modes, and examples |
 | **[OpenAction & Elgato Plugins](docs/plugins.md)** | Built-in 220+ OpenAction Marketplace catalog, `.streamDeckPlugin` / `.openActionPlugin` import, Property Inspectors, SVG `setImage` & Node.js/native runtimes |
 | **[Live Widgets Reference (18 Widgets)](docs/widgets-reference.md)** | Clock, Calendar, Weather, World Clock, Timers, SMTC Now Playing, Telemetry, Spectrum & Python Live Widgets |
@@ -96,12 +102,21 @@ Browse the complete, illustrated documentation suite in [`docs/`](docs/README.md
 
 ### Pre-built Binaries
 
-Download standalone executables (no Python installation required) from [GitHub Releases](https://github.com/hathym/akp153-studio/releases) or visit [akp153.stream](https://akp153.stream) for an interactive demo and setup instructions.
+Open the [latest release](https://github.com/hathym/akp153-studio/releases/latest) and choose the file for your computer. Python is bundled. Close the vendor app first so Studio can connect to the deck.
+
+| Platform | File | First launch |
+| --- | --- | --- |
+| Windows x64 | `.exe` | Run the executable. |
+| Linux x64 | `.AppImage` or `.tar.gz` | [Install the USB rules](#linux-install--run), reconnect the deck and launch the app. |
+| macOS Apple Silicon | `.dmg` | Drag Studio to Applications. Grant Input Monitoring if prompted. |
+| macOS Intel | [Source](#macos-install--run) | Follow the Python setup below. |
+
+You can explore the editor without hardware. Open **Profiles > Community** and add a layout to try it.
 
 ### Prerequisites (Running from Source)
 - **Windows 10 / 11**, **Linux** (X11 or Wayland), or **macOS** (Apple Silicon & Intel)
 - **Python 3.11+** (tested on Python 3.13)
-- *(Optional, only for frontend development)* **Node.js 20+**
+- *(Optional, only for frontend development)* **Node.js 22+**
 
 ### Windows Install & Run
 
@@ -221,7 +236,7 @@ python release.py --version 1.0.0
 The static landing page lives in `docs/` (`index.html`, `landing.css`, `landing.js`, `deck.svg`, and `screenshots/`) and is deployed to Cloudflare Workers static assets via `cloudflare.config.ts` (`docs/.assetsignore` excludes Markdown docs):
 
 ```powershell
-cf deploy ./docs
+./deploy_landing.bat
 ```
 
 ---
@@ -242,6 +257,9 @@ cf deploy ./docs
 
 ```powershell
 python -m unittest discover -s tests -v
+npm --prefix frontend ci
+npm --prefix frontend test
+npm --prefix frontend run build
 ```
 
 ---
@@ -287,5 +305,7 @@ akp153-studio/
 ---
 
 ## License
+
+AKP153 Studio is an independent open-source project unaffiliated with Ajazz and Mirabox.
 
 Released under the [MIT License](LICENSE).

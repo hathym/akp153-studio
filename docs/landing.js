@@ -1,4 +1,5 @@
 const ICONS = {
+  score: '<path d="M12 4v16M4 12h16" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>',
   rec: '<circle cx="12" cy="12" r="6" fill="currentColor"/>',
   stream: '<path d="M5 12.55a11 11 0 0 1 14.08 0M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M2 8.82a15 15 0 0 1 20 0" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/>',
   cam: '<rect x="3" y="6" width="13" height="12" rx="2" stroke="currentColor" stroke-width="2" fill="none"/><path d="m16 10 5-3v10l-5-3" stroke="currentColor" stroke-width="2" fill="none" stroke-linejoin="round"/>',
@@ -37,7 +38,7 @@ const profiles = {
     ['Record','rec',red], ['Go live','stream',mint], ['Camera','cam',blue],
     ['Mic','mic',gold], ['Audio','speaker',lilac],
     ['Main','scene',mint], ['Chat','studio',blue], ['BRB','moon',lilac],
-    ['Clip','cut',gold], ['Marker','chapter',red],
+    ['Score','score',gold], ['Marker','chapter',red],
     ['Snapshot','snap',blue], ['Terminal','term',mint], ['Script','python',gold],
     ['Vol -','volDown',lilac], ['Vol +','volUp',lilac]
   ],
@@ -58,7 +59,15 @@ const profiles = {
 const toggles = {Record:'Recording', 'Go live':'Live', Camera:'Cam on', Mic:'Muted', Audio:'Silent', Play:'Pause'};
 const active = new Set(['Main']);
 const scenes = ['Main','Chat','BRB'];
+let score = 0;
 let volume = 50;
+
+function updateMeter() {
+  const stream = $('.profiles [aria-pressed=true]').textContent === 'Stream';
+  $('#meter-label').textContent = stream ? 'SCORE' : 'CPU';
+  $('#meter-value').textContent = stream ? String(score) : '24%';
+  $('.lcd i').style.setProperty('--level', stream ? Math.min(100, score * 10) + '%' : '24%');
+}
 let start = null;
 const pad = number => String(number).padStart(2,'0');
 
@@ -71,9 +80,13 @@ function tick() {
   $('.lcd em').textContent = active.has('Go live') ? 'LIVE' : start ? 'REC' : 'STANDBY';
 }
 
-function press(name) {
+function press(name, held = false) {
   let message = name + ' triggered';
-  if (scenes.includes(name)) {
+  if (name === 'Score') {
+    score = held ? 0 : score + 1;
+    message = '{{score}} = ' + score + ' / Hold to reset';
+    updateMeter();
+  } else if (scenes.includes(name)) {
     scenes.forEach(scene => active.delete(scene));
     active.add(name);
     message = 'OBS scene → ' + name;
@@ -100,7 +113,7 @@ function updateKeys() {
     const on = active.has(name);
     if (Object.hasOwn(toggles,name) || scenes.includes(name)) button.setAttribute('aria-pressed',on);
     const icon = on && name === 'Mic' ? 'micOff' : button.dataset.icon;
-    const label = on && toggles[name] || name;
+    const label = name === 'Score' ? 'Score ' + score : on && toggles[name] || name;
     button.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none">' + ICONS[icon] + '</svg>' + label;
   });
 }
@@ -113,14 +126,31 @@ function selectProfile(tab) {
     button.dataset.name = name;
     button.dataset.icon = icon;
     button.style.setProperty('--color',color);
-    button.onclick = () => press(name);
+    let down;
+    if (name === 'Score') {
+      button.title = 'Tap to add one. Hold for 700 ms to reset.';
+      button.onpointerdown = () => { down = performance.now(); };
+      button.onpointercancel = button.onblur = () => { down = undefined; };
+      button.onkeydown = event => {
+        if (event.key === ' ' && !event.repeat) down = performance.now();
+      };
+    }
+    button.onclick = () => {
+      press(name, down !== undefined && performance.now() - down >= 700);
+      down = undefined;
+    };
     return button;
   }));
-  $('output').textContent = '';
+  updateMeter();
+  $('output').textContent = profile === 'Stream' ? 'Tap Score to count. Hold to reset.' : '';
   updateKeys();
 }
 document.querySelectorAll('.profiles button').forEach(tab => tab.onclick = () => selectProfile(tab));
 selectProfile($('.profiles button'));
+$('#try-score').onclick = () => {
+  selectProfile($('.profiles button'));
+  $('.keys [data-name="Score"]').focus({ preventScroll: true });
+};
 tick();
 setInterval(tick,1000);
 
@@ -193,3 +223,31 @@ function selectPlatform(selected) {
 platforms.forEach(button => button.onclick = () => selectPlatform(button));
 const os = navigator.userAgentData?.platform || navigator.platform;
 selectPlatform(platforms[/mac/i.test(os) ? 2 : /linux/i.test(os) ? 1 : 0]);
+
+
+// Keep the bundled release links until all builds for this source version exist.
+async function checkRelease() {
+  const tag = 'v1.4.0';
+  const base = 'https://github.com/hathym/akp153-studio/releases/';
+  const links = [...document.querySelectorAll('#install a[href*="/releases/"]')];
+  const bundled = $('.build-version').textContent;
+  if (bundled === tag) return;
+  try {
+    const response = await fetch('https://api.github.com/repos/hathym/akp153-studio/releases/latest',
+      { signal: AbortSignal.timeout(6000) });
+    if (!response.ok) return;
+    const release = await response.json();
+    if (release.tag_name !== tag || release.draft || release.prerelease) return;
+    const names = new Set(release.assets.filter(asset => asset.state === 'uploaded' && asset.size > 0)
+      .map(asset => asset.name));
+    const targets = links.map(link => link.href.replaceAll(bundled, tag));
+    if (!targets.every(url => url === base + 'tag/' + tag ||
+        (url.startsWith(base + 'download/' + tag + '/') && names.has(url.split('/').pop())))) return;
+    links.forEach((link, index) => { link.href = targets[index]; });
+    $('.build-version').textContent = tag;
+    $('#workflow-version').textContent = 'New in ' + tag;
+  } catch {
+    // Offline visitors retain working links to the bundled release.
+  }
+}
+checkRelease();

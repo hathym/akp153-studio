@@ -7,7 +7,7 @@
 3. Set another key's subtitle to `{{score}}`. Both keys now reflect the same counter.
 4. To type the result into a focused app, add a **Type Text** key containing `Final score is {{score}}`.
 
-**Profiles > Automation** lists local variables. Use **Set value** to create or change one, **Edit** to load it into the form or **Delete** to remove it. A missing variable displays as blank.
+**Profiles > Automation** lists local variables. Use **Set value** to create or change one, **Edit** to load it into the form or **Delete** to remove it. A missing variable displays as blank. On protocol v1 hardware, use **Set value** to reset a counter because the deck does not report key releases.
 
 ## Change Variable
 

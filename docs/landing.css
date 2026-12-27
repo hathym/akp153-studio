@@ -61,7 +61,7 @@ p {font-size:clamp(17px,1.4vw,20px);line-height:1.55;color:#51514b;max-width:23e
 .lcd small {color:#bfbdba;font-size:1.5cqw}
 .lcd strong,time {font-size:3.1cqw}
 .lcd em {color:#ff7959;font-style:normal}
-.lcd i {width:73%;height:2.4cqw;background:repeating-linear-gradient(90deg,#151515 0 .35cqw,transparent .35cqw 1cqw),linear-gradient(90deg,#8fe7bf 26%,#36383a 26%)}
+.lcd i {width:73%;height:2.4cqw;background:repeating-linear-gradient(90deg,#151515 0 .35cqw,transparent .35cqw 1cqw),linear-gradient(90deg,#8fe7bf var(--level,24%),#36383a var(--level,24%))}
 .controls {margin:7cqw 3% 0;justify-content:space-between}
 .profiles {display:flex;gap:2px;background:#eae9e2;padding:4px;border-radius:9px}
 .profiles button {padding:8px 14px;border-radius:6px}
@@ -175,3 +175,11 @@ footer span {margin-right:auto}
   .downloads summary {font-size:14px}
   .actions {flex-wrap:wrap}
 }
+
+.workflow {border-top:1px solid var(--line);margin-top:32px;padding:32px 0 8px}
+.workflow small {display:block;margin-bottom:12px;color:#a33716;font:600 13px var(--mono)}
+.workflow p:first-child {margin-top:0}
+.workflow code {background:#eae9e2;padding:2px 5px;border-radius:4px}
+.keys button:focus-visible {outline:3px solid var(--color)}
+.keys button[data-name="Score"] {touch-action:manipulation;user-select:none;-webkit-touch-callout:none}
+@media (max-width:620px) {output {font-size:12px}}
