@@ -47,6 +47,7 @@ export function App() {
     wsStatus,
     failure,
     saves,
+    discardFailure,
     activeProfile,
     activePage,
     activeSlots,
@@ -86,10 +87,10 @@ export function App() {
     if (!state?.config || undoStack.length === 0) return;
     const prevSnap = undoStack[undoStack.length - 1];
     const curSnap: StudioConfig = JSON.parse(JSON.stringify(state.config));
-    setUndoStack((s) => s.slice(0, -1));
-    setRedoStack((s) => [...s.slice(-29), curSnap]);
     try {
       await studioApi.importConfig(prevSnap);
+      setUndoStack((s) => s.slice(0, -1));
+      setRedoStack((s) => [...s.slice(-29), curSnap]);
       notify('Undid change');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Undo failed', 'danger');
@@ -100,10 +101,10 @@ export function App() {
     if (!state?.config || redoStack.length === 0) return;
     const nextSnap = redoStack[redoStack.length - 1];
     const curSnap: StudioConfig = JSON.parse(JSON.stringify(state.config));
-    setRedoStack((s) => s.slice(0, -1));
-    setUndoStack((s) => [...s.slice(-29), curSnap]);
     try {
       await studioApi.importConfig(nextSnap);
+      setRedoStack((s) => s.slice(0, -1));
+      setUndoStack((s) => [...s.slice(-29), curSnap]);
       notify('Redid change');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Redo failed', 'danger');
@@ -458,10 +459,7 @@ export function App() {
           {failure ? <>
             Key {failure.edit.key + 1} was not saved. {failure.message}
             <button onClick={() => saves.retry(failure.edit)}>Retry</button>
-            <button onClick={() => {
-              saves.discard(failure.edit);
-              if (!saves.dirty) window.location.reload();
-            }}>Discard</button>
+            <button onClick={() => void discardFailure().catch((e) => notify(e.message, 'danger'))}>Discard</button>
           </> : <>
             {state.recovery_notice}
             <button onClick={() => { setSettingsTab('appearance'); setSettingsOpen(true); setNoticeDismissed(true); }}>Backups</button>

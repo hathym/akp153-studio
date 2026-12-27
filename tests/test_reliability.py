@@ -41,6 +41,14 @@ class ReliabilityTests(unittest.TestCase):
         self.assertEqual(json.loads(self.path.read_bytes()), cfg)
         self.assertEqual(next(self.path.parent.glob("config-invalid-*")).read_bytes(), b"{broken")
 
+    def test_corruption_while_open_does_not_rotate_out_good_backups(self):
+        self.engine.set_brightness(44)
+        good = config_store.backups(self.path)
+        self.path.write_bytes(b"broken")
+        self.engine.set_brightness(45)
+        self.assertEqual(config_store.backups(self.path), good)
+        self.assertEqual(next(self.path.parent.glob("config-invalid-*")).read_bytes(), b"broken")
+
     def test_no_backup_preserves_original(self):
         self.path.write_bytes(b"{}")
         cfg, notice = config_store.load(self.path)

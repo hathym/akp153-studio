@@ -190,7 +190,10 @@ Open **Settings → Appearance** to personalize the Studio interface and back up
 - **Accent Material:** Choose from MercuryUI's tactile accent color swatches.
 - **Expression Level:** `Essential`, `Expressive`, or `Experimental` UI motion & surface feel.
 - **Tactile Web Audio Micro-Sounds:** Toggle subtle acoustic UI feedback clicks.
-- **Configuration Backup (JSON):** Export your full configuration (`akp153-studio-config.json` — API keys, OBS passwords, and companion tokens are redacted automatically for safe sharing) or import a previously saved backup.
+- **Configuration Backup (JSON)** in **Settings > Appearance** exports profiles and settings. The export clears the AI API key, OBS password and companion token. Review scripts, webhook headers and plugin settings for private information before sharing. Import replaces the configuration after validation.
+- **Local recovery** keeps the previous five changed configurations in the `backups` folder beside `config.json`. These copies include credentials. Choose a timestamp in **Settings > Appearance** to restore a copy. Studio saves the current configuration first. Uploaded assets and installed plugins are separate from configuration backups.
+- **Startup recovery** preserves invalid files as `config-invalid-<timestamp>.json` and restores the newest usable copy. If none is available, Studio loads defaults and displays a recovery notice.
+- **Unsaved keys** show a Retry or Discard prompt. If the deck switched automatically, return to the original profile, page and folder before retrying.
 
 ---
 

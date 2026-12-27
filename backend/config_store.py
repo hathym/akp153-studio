@@ -8,11 +8,14 @@ from .driver import KEY_COUNT
 from .models import create_default_config, ensure_valid_config
 
 
-def _check_slots(slots):
+_KEYS = {str(i) for i in range(KEY_COUNT)}
+
+
+def check_slots(slots):
     if not isinstance(slots, dict):
         raise ValueError("Expected a mapping of key numbers to slots.")
     for key, slot in slots.items():
-        if key not in {str(i) for i in range(KEY_COUNT)} or not isinstance(slot, dict):
+        if key not in _KEYS or not isinstance(slot, dict):
             raise ValueError(f"Invalid slot {key}.")
         for field in ("action", "action_on", "action_long"):
             if field != "action" and field not in slot:
@@ -25,7 +28,7 @@ def _check_slots(slots):
             if not isinstance(slot.get(field, {}), dict):
                 raise ValueError(f"Invalid {field} on key {key}.")
         if "folder_slots" in slot:
-            _check_slots(slot["folder_slots"])
+            check_slots(slot["folder_slots"])
 
 
 def _records(items, label):
@@ -35,6 +38,8 @@ def _records(items, label):
     for item in items:
         if not isinstance(item, dict):
             raise ValueError(f"Invalid {label}.")
+        if not isinstance(item.get("name", ""), str):
+            raise ValueError(f"Invalid {label} name.")
         if "id" in item:
             uid = item["id"]
             if not isinstance(uid, str) or not uid.strip() or uid in seen:
@@ -47,8 +52,12 @@ def validated_config(raw):
     if not isinstance(raw, dict):
         raise ValueError("Expected a Studio configuration object.")
     for profile in _records(raw.get("profiles"), "profile"):
+        if not isinstance(profile.get("app_match", ""), str):
+            raise ValueError("Invalid application match.")
         for page in _records(profile.get("pages"), "page"):
-            _check_slots(page.get("slots", {}))
+            check_slots(page.get("slots", {}))
+    if "active_profile_id" in raw and not isinstance(raw["active_profile_id"], str):
+        raise ValueError("Invalid active profile ID.")
     for field in ("obs", "llm"):
         if not isinstance(raw.get(field, {}), dict):
             raise ValueError(f"Invalid {field} settings.")
@@ -75,11 +84,18 @@ def save(path: Path, cfg):
         previous = path.read_bytes()
         if previous == data:
             return
-        directory = path.parent / "backups"
-        directory.mkdir(mode=0o700, exist_ok=True)
-        _write(directory / f"config-{time.time_ns()}.json", previous)
-        for old in backups(path)[5:]:
-            old.unlink(missing_ok=True)
+        try:
+            validated_config(json.loads(previous.decode("utf-8")))
+        except (ValueError, RecursionError):
+            _write(path.with_name(f"config-invalid-{time.time_ns()}.json"), previous)
+        else:
+            directory = path.parent / "backups"
+            directory.mkdir(mode=0o700, exist_ok=True)
+            copies = backups(path)
+            if not copies or copies[0].read_bytes() != previous:
+                _write(directory / f"config-{time.time_ns()}.json", previous)
+            for old in backups(path)[5:]:
+                old.unlink(missing_ok=True)
     _write(path, data)
 
 
@@ -101,4 +117,6 @@ def load(path: Path):
         return cfg, notice + "Restored a local backup. Review backups in Settings."
     cfg = create_default_config()
     save(path, cfg)
-    return cfg, notice + "No valid backup found. Loaded defaults." if notice else ""
+    if notice:
+        notice += "No valid backup found. Loaded defaults."
+    return cfg, notice

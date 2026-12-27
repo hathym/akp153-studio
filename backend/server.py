@@ -180,9 +180,12 @@ async def api_put_slot(request: Request) -> JSONResponse:
         if not isinstance(target, dict) or not isinstance(data, dict):
             return JSONResponse({"error": "Invalid slot edit"}, status_code=400)
     try:
+        config_store.check_slots({str(key): data})
         engine.update_slot(key, data, target=target)
     except StaleSlotError as exc:
         return JSONResponse({"error": str(exc)}, status_code=409)
+    except (ValueError, RecursionError) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
     except OSError:
         return JSONResponse({"error": "Cannot save the key. Check disk space and permissions."}, status_code=500)
     return JSONResponse({"ok": True})

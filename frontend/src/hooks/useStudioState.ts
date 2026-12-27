@@ -217,6 +217,12 @@ export function useStudioState(onRemoteToast?: (title: string, tone?: string) =>
     wsStatus,
     failure,
     saves,
+    discardFailure: async () => {
+      if (!failure) return;
+      const snapshot = await studioApi.getState();
+      saves.discard(failure.edit);
+      if (!saves.dirty) setState(snapshot);
+    },
     activeProfile,
     activePage,
     activeSlots,

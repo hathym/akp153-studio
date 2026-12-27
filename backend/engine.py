@@ -544,11 +544,17 @@ class StudioEngine:
         self._broadcast("toast", {"title": str(message), "tone": tone})
 
     # --- Deck Controls ---
-    def set_brightness(self, percent: int) -> int:
+    def set_brightness(self, percent: int, *, persist: bool = True) -> int:
         val = max(0, min(100, int(percent)))
         with self._lock:
-            self.config["brightness"] = val
-            self._save_config_unlocked(self.config)
+            if persist:
+                previous = self.config["brightness"]
+                self.config["brightness"] = val
+                try:
+                    self._save_config_unlocked(self.config)
+                except (OSError, ValueError):
+                    self.config["brightness"] = previous
+                    raise
             dev = self._device
             if dev is not None and dev.is_open:
                 try:
@@ -892,7 +898,7 @@ class StudioEngine:
             self.config = candidate
             self.page_indices.clear()
             self.folder_stack.clear()
-        self.set_brightness(self.config.get("brightness", 80))
+        self.set_brightness(candidate["brightness"], persist=False)
         self.plugins.sync_visible_slots(self.get_active_slots_dict())
         self.render_all(force_hw=True)
         self._broadcast("state", self.get_full_state())

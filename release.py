@@ -610,11 +610,22 @@ def _gh_download_existing_checksums(gh: str, tag: str, repo: str = "") -> str:
 
 
 def default_release_notes(version: str) -> str:
+    changes = ""
+    if version == "1.1.1":
+        changes = """### Reliability improvements
+
+- Studio keeps five local configuration backups. Restore one under Settings > Appearance.
+- Startup preserves damaged configurations and tries the newest usable backup.
+- Invalid imports leave the current deck intact.
+- Key edits wait for earlier saves and stay tied to their original profile, page and folder.
+- Failed key saves offer Retry and Discard.
+
+"""
     return f"""## AKP153 Studio v{version}
 
 Open-source desktop controller and web studio for **Ajazz AKP153 / AKP153E / AKP153R** and **Mirabox HSV293**-family LCD macro decks.
 
-### Downloads & Quick Start
+{changes}### Downloads & Quick Start
 
 - **Windows (`AKP153Studio-v{version}-windows-x64.exe`):**
   Close the official *Stream Dock AJAZZ* software and double-click the `.exe`. No Python installation required.
