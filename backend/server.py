@@ -6,6 +6,7 @@ import asyncio
 import hmac
 import io
 import json
+import mimetypes
 import re
 import socket
 import sys
@@ -13,6 +14,7 @@ import webbrowser
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import httpx
 import segno
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
@@ -25,7 +27,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from .audio_ctrl import list_audio_sessions, list_playback_devices
 from .driver import KEY_COUNT
-from . import config_store, profile_package
+from . import config_store, profile_package, support
 from .engine import StaleSlotError, StudioEngine
 from .llm_ctrl import (
     auto_style_slots,
@@ -41,6 +43,10 @@ from .plugins.updates import check_update
 from .plugins.catalog import download_openaction_plugin, search_openaction_catalog
 from .renderer import BUILTIN_ICONS
 from .templates import PROFILE_TEMPLATES
+
+# Windows file associations can label JS modules as text/plain. Browsers reject those.
+for extension, media_type in ((".js", "text/javascript"), (".mjs", "text/javascript"), (".css", "text/css")):
+    mimetypes.add_type(media_type, extension)
 
 PROJECT_ROOT = get_bundle_dir()
 STATIC_DIR = PROJECT_ROOT / "static"
@@ -129,6 +135,7 @@ class LanSecurityMiddleware(BaseHTTPMiddleware):
 
 def _meta_payload() -> dict:
     return {
+        "local_admin": True,
         "native_shortcuts": sys.platform == "win32",
         "action_types": ACTION_TYPES,
         "builtin_icons": BUILTIN_ICONS,
@@ -155,12 +162,45 @@ async def index_page(_request: Request) -> Response:
 
 def _redact_state_for_lan(state: dict) -> None:
     state.pop("variables", None)
+    if "meta" in state:
+        state["meta"]["local_admin"] = False
     if isinstance(state.get("config"), dict):
         state["config"] = redact_config_secrets(state["config"])
     if isinstance(state.get("plugins_state"), dict):
         rt = state["plugins_state"].get("runtime")
         if isinstance(rt, dict):
             rt["ws_port"] = 0
+
+
+async def api_support(request: Request) -> JSONResponse:
+    if request.method == "GET":
+        return JSONResponse(engine.support.status())
+    try:
+        return JSONResponse(engine.support.configure(await request.json()))
+    except ValueError:
+        return JSONResponse({"error": "Invalid setup preferences."}, status_code=400)
+    except OSError:
+        return JSONResponse({"error": "Could not save preferences. Check data folder permissions."}, status_code=500)
+
+
+async def api_updates(request: Request) -> JSONResponse:
+    try:
+        result = await asyncio.to_thread(engine.support.check, manual=request.query_params.get("manual") == "1")
+        return JSONResponse(result)
+    except OSError:
+        return JSONResponse({"error": "Could not save update information."}, status_code=500)
+    except (httpx.HTTPError, ValueError):
+        return JSONResponse({"error": "Cannot check GitHub releases. Check your connection or try later."},
+                            status_code=502)
+
+
+async def api_diagnostics(request: Request) -> JSONResponse:
+    export = request.query_params.get("download") == "1"
+    report = await asyncio.to_thread(support.diagnostics, engine, refresh=request.query_params.get("rescan") == "1")
+    headers = {"Cache-Control": "no-store"}
+    if export:
+        headers["Content-Disposition"] = 'attachment; filename="akp153-diagnostics.json"'
+    return JSONResponse(report, headers=headers)
 
 
 async def api_state(request: Request) -> JSONResponse:
@@ -820,6 +860,9 @@ async def ws_endpoint(ws: WebSocket) -> None:
 
 routes = [
     Route("/", index_page),
+    Route("/api/support", api_support, methods=["GET", "PATCH"]),
+    Route("/api/support/updates", api_updates, methods=["POST"]),
+    Route("/api/diagnostics", api_diagnostics, methods=["GET"]),
     Route("/api/state", api_state, methods=["GET"]),
     Route("/api/slots/swap", api_swap_slots, methods=["POST"]),
     Route("/api/slots/{key:int}", api_put_slot, methods=["PUT"]),

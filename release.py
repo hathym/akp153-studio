@@ -98,7 +98,7 @@ def bump_version(current: str, part: str) -> str:
 
 
 def sync_version_files(version: str) -> list[Path]:
-    """Update __version__ in backend/__init__.py and version in frontend/package.json."""
+    """Synchronize backend, frontend and npm lockfile versions."""
     updated: list[Path] = []
 
     if BACKEND_INIT.is_file():
@@ -129,6 +129,15 @@ def sync_version_files(version: str) -> list[Path]:
             if new_pkg != orig_pkg:
                 FRONTEND_PKG.write_text(new_pkg, encoding="utf-8")
                 updated.append(FRONTEND_PKG)
+
+    lock = FRONTEND_PKG.with_name("package-lock.json")
+    if lock.is_file():
+        original = lock.read_text(encoding="utf-8")
+        data = json.loads(original)
+        if data.get("version") != version or data["packages"][""].get("version") != version:
+            data["version"] = data["packages"][""]["version"] = version
+            lock.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            updated.append(lock)
 
     return updated
 
@@ -611,7 +620,24 @@ def _gh_download_existing_checksums(gh: str, tag: str, repo: str = "") -> str:
 
 def default_release_notes(version: str) -> str:
     changes = ""
-    if version == "1.4.0":
+    if version == "1.5.0":
+        changes = """### First run and diagnostics
+
+- Try a simulated deck and choose a starter profile in the setup wizard.
+- Rescan USB devices, check integration health and download a local diagnostic summary.
+- Opt in to daily GitHub release notifications or check manually from Settings.
+- Includes the 1.4.1 rendering and USB reliability fixes.
+
+"""
+    elif version == "1.4.1":
+        changes = """### Rendering and USB reliability
+
+- Reuse decoded static icons and limit animations to 32 display-sized frames per icon.
+- Skip identical preview messages and reuse recent device scans.
+- Retry USB enumeration after a temporary failure and report connection errors to Studio.
+
+"""
+    elif version == "1.4.0":
         changes = """### Variables, conditional actions and weekly schedules
 
 - Store local variables, display them on keys and use them in Type Text actions.

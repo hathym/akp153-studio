@@ -307,7 +307,33 @@ export interface LogEntry {
   message: string;
 }
 
+export interface SupportStatus {
+  setup_complete: boolean;
+  automatic: boolean;
+  current: string;
+  latest: string;
+  checked_at: number;
+  available: boolean;
+  url: string;
+}
+
+export interface DiagnosticReport {
+  version: string;
+  platform: string;
+  packaged: boolean;
+  python: string;
+  usb: string;
+  detected: number;
+  protocol: number | null;
+  obs: 'off' | 'disconnected' | 'connected';
+  plugins: { installed: number; running: number; errors: number };
+  node_major: number;
+  companion: boolean;
+  recent_errors: number;
+}
+
 export interface StudioMeta {
+  local_admin?: boolean;
   native_shortcuts?: boolean;
   action_types: ActionTypeMeta[];
   builtin_icons: string[];

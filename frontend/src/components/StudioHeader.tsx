@@ -30,6 +30,7 @@ import {
 import type { DeckProfile, DeviceStatus, WsStatus } from '../types/studio';
 
 interface StudioHeaderProps {
+  onDiagnostics?: () => void;
   device: DeviceStatus;
   wsStatus: WsStatus;
   profiles: DeckProfile[];
@@ -52,6 +53,7 @@ interface StudioHeaderProps {
 }
 
 export function StudioHeader({
+  onDiagnostics,
   device,
   wsStatus,
   profiles,
@@ -89,7 +91,7 @@ export function StudioHeader({
           ? `${device.info?.name || 'AKP153'} · Asleep`
           : `${device.info?.name || 'AKP153'} · SN ${device.info?.serial || '—'}`
         : device.error
-          ? `Disconnected (${device.error})`
+          ? 'USB needs attention'
           : 'Waiting for AKP153…';
 
   const activeProfile = profiles.find((p) => p.id === activeProfileId) || profiles[0];
@@ -131,6 +133,9 @@ export function StudioHeader({
                         ? `${availDevices.length} AKP153-family deck(s) detected on USB HID.`
                         : 'No AKP153 deck detected. Plug in USB or close the official Stream Dock app.'}
                     </Text>
+                    {onDiagnostics && (
+                      <Button size="sm" variant="neutral" onClick={onDiagnostics}>USB diagnostics</Button>
+                    )}
                     <div className="studio-device-list">
                       {availDevices.map((d) => {
                         const isCur = device.info?.serial === d.serial;

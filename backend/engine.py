@@ -16,6 +16,7 @@ from typing import Any, Optional
 import psutil
 
 from . import automation, config_store, shortcuts
+from .support import StudioSupport
 from .actions import execute_action, get_foreground_process_name, send_hotkey_down, send_hotkey_up
 from .audio_ctrl import get_master_audio_peak
 from .driver import AKP153Device, KEY_COUNT, SIDE_SLOTS, find_devices
@@ -53,7 +54,9 @@ class StudioEngine:
         self.config_path = self.data_dir / "config.json"
 
         self._lock = threading.RLock()
+        fresh = not self.config_path.exists() and not config_store.backups(self.config_path)
         self.config: dict[str, Any] = self._load_config()
+        self.support = StudioSupport(self.data_dir / "studio_support.json", fresh)
         self.variables_path = self.data_dir / "variables.json"
         self.variables, warning = automation.load_values(self.variables_path)
         if warning:
@@ -82,6 +85,10 @@ class StudioEngine:
 
         self._device: Optional[AKP153Device] = None
         self._last_error: str = ""
+        self._scan_lock = threading.Lock()
+        self._scan_until = 0.0
+        self._devices = []
+        self._scan_error = ""
         self._asleep: bool = False
         self._last_activity = time.monotonic()
         self._manual_profile_until = 0.0
@@ -272,18 +279,27 @@ class StudioEngine:
         self._broadcast("state", self.get_full_state())
 
     # --- Device Status & Multi-Device ---
-    def device_status(self) -> dict[str, Any]:
+    def _scan_devices(self, refresh: bool = False):
+        # State snapshots and plugin events can arrive many times per second.
+        with self._scan_lock:
+            if refresh or time.monotonic() >= self._scan_until:
+                try:
+                    self._devices = find_devices()
+                    self._scan_error = ""
+                except Exception as exc:
+                    self._devices = []
+                    self._scan_error = str(exc) or type(exc).__name__
+                self._scan_until = time.monotonic() + 1.0
+            return self._devices
+
+    def device_status(self, *, refresh: bool = False) -> dict[str, Any]:
         dev = self._device
-        avail = []
-        try:
-            avail = [d.to_dict() for d in find_devices()]
-        except Exception:
-            pass
+        avail = [d.to_dict() for d in self._scan_devices(refresh)]
         return {
             "connected": dev is not None and dev.is_open,
             "asleep": self._asleep,
             "info": dev.info.to_dict() if dev else None,
-            "error": self._last_error,
+            "error": self._scan_error or self._last_error,
             "brightness": self.config.get("brightness", 80),
             "available_devices": avail,
         }
@@ -503,6 +519,7 @@ class StudioEngine:
         with self._lock:
             img, _ = self._render_slot_image(slot_key)
             data_url = image_to_data_url(img)
+            changed = self._previews.get(slot_key) != data_url
             self._previews[slot_key] = data_url
 
             dev = self._device
@@ -512,7 +529,8 @@ class StudioEngine:
                 except Exception as exc:
                     self._handle_device_error(exc)
 
-        self._broadcast("previews", {str(slot_key): data_url})
+        if changed:
+            self._broadcast("previews", {str(slot_key): data_url})
 
     def _render_screensaver_to_hw(self) -> bool:
         ss_path = self._wallpaper_path("screensaver")
@@ -1028,8 +1046,12 @@ class StudioEngine:
         self._broadcast("device", self.device_status())
 
     def _try_connect(self) -> bool:
-        devices = find_devices()
+        prior_error = self._scan_error or self._last_error
+        devices = self._scan_devices(refresh=True)
         if not devices:
+            self._last_error = ""
+            if prior_error != self._scan_error:
+                self._broadcast("device", self.device_status())
             return False
         pref = str(self.config.get("preferred_device_serial") or "").strip()
         chosen = next((d for d in devices if d.serial == pref), devices[0]) if pref else devices[0]
@@ -1047,6 +1069,10 @@ class StudioEngine:
             return True
         except Exception as exc:
             self._last_error = str(exc)
+            if self._device is dev:
+                self._device = None
+            if prior_error != self._last_error:
+                self._broadcast("device", self.device_status())
             try:
                 dev.close()
             except Exception:

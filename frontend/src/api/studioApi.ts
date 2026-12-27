@@ -17,6 +17,8 @@ import type {
   SlotConfig,
   StudioConfig,
   StudioState,
+  SupportStatus,
+  DiagnosticReport,
 } from '../types/studio';
 
 export function getCompanionToken(): string {
@@ -69,6 +71,14 @@ async function request<T>(url: string, method = 'GET', body?: unknown): Promise<
 }
 
 export const studioApi = {
+  support: () => request<SupportStatus>('/api/support'),
+  saveSupport: (patch: Partial<Pick<SupportStatus, 'automatic' | 'setup_complete'>>) =>
+    request<SupportStatus>('/api/support', 'PATCH', patch),
+  checkRelease: (manual = false) =>
+    request<SupportStatus>(`/api/support/updates?manual=${manual ? 1 : 0}`, 'POST'),
+  diagnostics: (rescan = false) =>
+    request<DiagnosticReport>(`/api/diagnostics?rescan=${rescan ? 1 : 0}`),
+
   getState: () => request<StudioState>('/api/state'),
 
   listBackups: () => request<{ backups: string[] }>('/api/config/backups'),

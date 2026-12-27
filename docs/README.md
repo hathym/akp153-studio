@@ -1,6 +1,6 @@
 # AKP153 Studio Documentation
 
-These guides cover **1.4.0** on Windows, Linux and macOS. [Download 1.4.0 and view checksums](https://github.com/hathym/akp153-studio/releases/tag/v1.4.0).
+These guides cover the **1.5.0 source build** on Windows, Linux and macOS. [Download the latest published build and view checksums](https://github.com/hathym/akp153-studio/releases/latest).
 
 | I want to... | Start here |
 | --- | --- |

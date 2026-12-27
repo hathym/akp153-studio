@@ -10,13 +10,14 @@ from __future__ import annotations
 import base64
 import io
 import math
+from functools import lru_cache
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 from typing import Any, Optional
 
-from PIL import Image, ImageDraw, ImageFont, ImageSequence
+from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageSequence
 
 IS_WINDOWS = sys.platform == "win32"
 IS_MACOS = sys.platform == "darwin"
@@ -59,8 +60,6 @@ BUILTIN_ICONS = [
 ]
 
 _FONT_CACHE: dict[tuple[str, int], ImageFont.FreeTypeFont | ImageFont.ImageFont] = {}
-# Cache extracted animated GIF frames: (path_str, mtime) -> list[Image.Image (RGBA)]
-_GIF_CACHE: dict[tuple[str, float], list[Image.Image]] = {}
 # Cache sliced deck wallpapers: (path_str, mtime) -> dict[int, Image.Image]
 _WALLPAPER_CACHE: dict[tuple[str, float], dict[int, Image.Image]] = {}
 
@@ -233,32 +232,30 @@ def resolve_image_path(
     return None
 
 
-def get_gif_frames(path: Path) -> list[Image.Image]:
-    """Return cached RGBA frames for an animated GIF (or single frame for static images)."""
+@lru_cache(maxsize=24)
+def _load_frames(path: Path, mtime_ns: int, file_size: int) -> tuple[Image.Image, ...]:
+    """Cache at most 32 display-sized frames per file, including static icons."""
+    with Image.open(path) as image:
+        count = getattr(image, "n_frames", 1)
+        # Sample across the entire animation, even when count is not a multiple of 32.
+        keep = {i * count // min(count, 32) for i in range(min(count, 32))}
+        frames = []
+        for index, frame in enumerate(ImageSequence.Iterator(image)):
+            if index in keep:
+                rgba = frame.convert("RGBA")
+                if max(rgba.size) > 190:
+                    rgba = ImageOps.fit(rgba, (190, 190), method=Image.Resampling.LANCZOS)
+                frames.append(rgba)
+        return tuple(frames)
+
+
+def get_gif_frames(path: Path) -> tuple[Image.Image, ...]:
+    """Return read-only cached icon frames. A static image has one frame."""
     try:
-        mtime = path.stat().st_mtime
-    except OSError:
-        return []
-    key = (str(path), mtime)
-    if key in _GIF_CACHE:
-        return _GIF_CACHE[key]
-    frames: list[Image.Image] = []
-    try:
-        with Image.open(path) as im:
-            n = getattr(im, "n_frames", 1)
-            if n <= 1:
-                return []
-            # Cap cached frames at 32 for memory/speed efficiency
-            step = max(1, n // 32)
-            for idx, frame in enumerate(ImageSequence.Iterator(im)):
-                if idx % step == 0:
-                    frames.append(frame.convert("RGBA").copy())
-    except Exception:
-        return []
-    if len(_GIF_CACHE) > 24:
-        _GIF_CACHE.clear()
-    _GIF_CACHE[key] = frames
-    return frames
+        info = path.stat()
+        return _load_frames(path, info.st_mtime_ns, info.st_size)
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+        return ()
 
 
 def is_animated_image(image_ref: str, icons_dir: Optional[Path] = None, icon_packs: Any = None) -> bool:
@@ -544,17 +541,10 @@ def render_tile(
             frames = get_gif_frames(img_path)
             if frames:
                 loaded = frames[anim_frame % len(frames)]
-            else:
-                loaded = Image.open(img_path).convert("RGBA")
-            iw, ih = loaded.size
-            ratio = max(S / max(1, iw), S / max(1, ih))
-            nw, nh = max(1, int(iw * ratio)), max(1, int(ih * ratio))
-            loaded = loaded.resize((nw, nh), Image.Resampling.LANCZOS)
-            left = (nw - S) // 2
-            top = (nh - S) // 2
-            loaded = loaded.crop((left, top, left + S, top + S))
-            img.paste(loaded, (0, 0), loaded)
-            has_custom_image = True
+                if loaded.size != (S, S):
+                    loaded = ImageOps.fit(loaded, (S, S), method=Image.Resampling.LANCZOS)
+                img.paste(loaded, (0, 0), loaded)
+                has_custom_image = True
         except Exception:
             pass
 

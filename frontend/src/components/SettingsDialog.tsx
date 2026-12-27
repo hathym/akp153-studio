@@ -118,6 +118,7 @@ function LlmProviderIcon({ id, size = 15 }: { id: string; size?: number }) {
 }
 
 interface SettingsDialogProps {
+  onDiagnostics?: () => void;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   initialTab?: SettingsTab;
@@ -143,6 +144,7 @@ interface SettingsDialogProps {
 }
 
 export function SettingsDialog({
+  onDiagnostics,
   open,
   onOpenChange,
   initialTab = 'general',
@@ -373,6 +375,11 @@ export function SettingsDialog({
           <div className="params-stack studio-settings-body">
             {activeTab === 'general' && (
               <>
+                {onDiagnostics && (
+                  <Button size="sm" variant="neutral" onClick={onDiagnostics}>
+                    Setup, diagnostics and Studio updates
+                  </Button>
+                )}
                 {/* Hardware & Startup */}
                 <Surface tone="subtle" radius="md" padding={14} className="params-stack">
                   <Text size="xs" weight="semibold" tone="muted">

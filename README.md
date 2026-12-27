@@ -6,6 +6,12 @@ Turn an **Ajazz AKP153, AKP153E, AKP153R or Mirabox HSV293** into a control pane
 
 ![Studio workspace showing the deck, key editor and live widgets](docs/screenshots/studio-main.png)
 
+## What's new in the 1.5.0 source build
+
+Try three practice keys without a deck, choose a starter profile and check USB or integration issues in **Settings > General > Setup, diagnostics and Studio updates**. [Learn how setup and optional update checks work](docs/getting-started.md#first-launch-in-150).
+
+The 1.4.1 fixes carry forward. Studio reuses decoded images, limits cached animation frames, retries USB scans after errors and serves JavaScript correctly on Windows systems with conflicting file associations.
+
 ## What's new in 1.4.0
 
 Try **Score counter** in the Action Library. Tap the key to add one, hold it to reset on protocol v3 decks, then put `{{score}}` in another key's subtitle. Both keys show the same count, even after restarting Studio.

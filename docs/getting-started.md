@@ -12,9 +12,21 @@ Close the vendor application so Studio can open the deck. You can also try the e
 - **Linux x64**. [Install the udev rules](../README.md#linux-install--run) and reconnect the deck. Make the AppImage executable in file properties, or extract the archive and run `./AKP153Studio`.
 - **macOS on Apple Silicon**. Open the disk image and drag Studio to Applications. Allow Input Monitoring for deck input and Accessibility for keyboard actions if prompted. On Intel Macs, [run from source](../README.md#macos-install--run).
 
+## First launch in 1.5.0
+
+1. Connect the deck and click **Rescan**, or continue without one.
+2. Try **Record**, **Mute** and **Score**. These keys only change the preview.
+3. Keep your layout or choose a starter to create and activate a new profile. Select **Open Studio**.
+
+You can skip setup. Existing installations go straight to the editor. To reopen the wizard, go to **Settings > General > Setup, diagnostics and Studio updates** and select **Run setup**.
+
+The same panel shows USB troubleshooting steps, OBS status, plugin errors, Node.js availability and LAN settings. **Export diagnostic summary** saves a local JSON file with versions, status and counts. It excludes raw logs, serial numbers, paths, profiles and credentials. Review it before sharing.
+
+Choose **Check now** to check GitHub for a stable release. Daily checks are off by default and run while the editor is open if enabled. Studio links to the release so you can download and install it yourself.
+
 ## Try a layout
 
-Go to **Profiles > Community**, choose a layout and select **Add to My Profiles**. In **My Profiles**, choose **Use**. The gallery works offline. For a first automation in 1.4.0, add [Score counter](workflows.md#try-a-counter) from the Action Library.
+Go to **Profiles > Community**, choose a layout and select **Add to My Profiles**. In **My Profiles**, choose **Use**. The gallery works offline. For a first automation, add [Score counter](workflows.md#try-a-counter) from the Action Library.
 
 ## Source prerequisites
 

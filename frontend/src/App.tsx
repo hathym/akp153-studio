@@ -11,6 +11,7 @@ import { ProfileManagerDialog } from './components/ProfileManagerDialog';
 import { SettingsDialog, type SettingsTab } from './components/SettingsDialog';
 import { SlotInspector } from './components/SlotInspector';
 import { StudioCommandPalette } from './components/StudioCommandPalette';
+import { SupportCenter, type SupportView } from './components/SupportCenter';
 import { StudioHeader } from './components/StudioHeader';
 import {
   COLS,
@@ -60,6 +61,7 @@ export function App() {
   });
 
   const [noticeDismissed, setNoticeDismissed] = useState(false);
+  const [supportView, setSupportView] = useState<SupportView>(null);
   const [profilesOpen, setProfilesOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('general');
@@ -181,7 +183,7 @@ export function App() {
         return;
       }
 
-      if (companionMode || profilesOpen || settingsOpen || commandOpen || aiStudioOpen || isTypingTarget(e.target)) {
+      if (supportView || companionMode || profilesOpen || settingsOpen || commandOpen || aiStudioOpen || isTypingTarget(e.target)) {
         return;
       }
 
@@ -247,6 +249,7 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     companionMode,
+    supportView,
     profilesOpen,
     settingsOpen,
     commandOpen,
@@ -468,7 +471,16 @@ export function App() {
           </>}
         </div>
       )}
+      {state.meta?.local_admin && (
+        <SupportCenter view={supportView} setView={setSupportView} device={state.device}
+          templates={state.meta.profile_templates || []} onSettings={tab => {
+            setSupportView(null);
+            setSettingsTab(tab);
+            setSettingsOpen(true);
+          }} />
+      )}
       <StudioHeader
+        onDiagnostics={state.meta?.local_admin ? () => setSupportView('health') : undefined}
         device={state.device}
         wsStatus={wsStatus}
         profiles={state.config.profiles}
@@ -668,6 +680,10 @@ export function App() {
       />
 
       <SettingsDialog
+        onDiagnostics={state.meta?.local_admin ? () => {
+          setSettingsOpen(false);
+          setSupportView('health');
+        } : undefined}
         open={settingsOpen}
         onOpenChange={setSettingsOpen}
         initialTab={settingsTab}

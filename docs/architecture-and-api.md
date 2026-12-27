@@ -196,6 +196,14 @@ Send the profile's existing `schedules` as `previous` and the complete replaceme
 
 ---
 
+### Local setup and diagnostics (1.5.0)
+
+The following routes require a local client. Setup and update preferences are saved in `studio_support.json` in the data directory.
+
+- `GET /api/support` returns setup and update status. Use `PATCH /api/support` with boolean fields `setup_complete` or `automatic`.
+- `POST /api/support/updates` checks GitHub when enabled and due. Use `?manual=1` for a user-requested check.
+- `GET /api/diagnostics` returns a summary of hardware and integration status. Use `?rescan=1` for fresh USB detection or `?download=1` for a JSON attachment.
+
 ## WebSocket Protocol (`/ws`)
 
 Connect to `ws://127.0.0.1:8765/ws` (or `ws://<lan-ip>:8765/ws?token=<companion_token>` from LAN) to receive real-time JSON push messages:
