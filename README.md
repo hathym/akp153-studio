@@ -8,11 +8,14 @@ Turn an **Ajazz AKP153, AKP153E, AKP153R or Mirabox HSV293** into a control pane
 
 ## What's new in the 1.6.0 source build
 
-Press **Ctrl+Shift+F** or choose **Find keys** in the toolbar to [search across profiles, pages and nested folders](docs/workspace-and-deck.md#find-keys). Filter by shortcut, long press, two-state key or folder. Selecting a result switches the live deck to its location and selects the key for editing without triggering it.
+- **Find keys (`Ctrl+Shift+F`):** Search across profiles, pages and nested folders by title, subtitle, action, shortcut or folder path, filter by shortcut, long press, two-state or folder, and jump straight to the key in the editor without triggering it ([docs](docs/workspace-and-deck.md#find-keys)).
+- **Bulk edit:** Open **Bulk edit** from the pages bar to update background, gradient, text, accent colors, borders or copy a primary action across multiple configured keys at once while leaving folders, long presses, alternate states and shortcuts untouched ([docs](docs/workspace-and-deck.md#bulk-edit)).
+- **Visual workflow builder & preview:** Open **Visual builder** on any Multi-Action key to reorder steps by drag-and-drop, add **If / Else** branches or waits, duplicate steps, and run a dry-run **Preview** that simulates variables, OBS status and wait timing without executing actions ([docs](docs/workflows.md#visual-workflow-builder-and-preview)).
+- **Duplicate profile:** Clone any existing profile in one click from **Profiles** with fresh IDs and automatic copy naming.
 
 ## What's new in 1.5.0
 
-Try three practice keys without a deck, choose a starter profile and check USB or integration issues in **Settings > General > Setup, diagnostics and Studio updates**. [Learn how setup and optional update checks work](docs/getting-started.md#first-launch-in-150).
+Try three practice keys without a deck, choose a starter profile and check USB or integration issues in **Settings > General > Setup, diagnostics and Studio updates**. [Learn how setup and optional update checks work](docs/getting-started.md#first-launch-in-150) or [read the 1.5.0 release notes](https://github.com/hathym/akp153-studio/releases/tag/v1.5.0).
 
 The 1.4.1 fixes carry forward. Studio reuses decoded images, limits cached animation frames, retries USB scans after errors and serves JavaScript correctly on Windows systems with conflicting file associations.
 
@@ -70,7 +73,8 @@ Browse the complete, illustrated documentation suite in [`docs/`](docs/README.md
 ## Features
 
 - **Pure-Python Cross-Platform USB HID Driver (Windows, Linux & macOS):** Supports 8 Ajazz / Mirabox VID/PID variants with multi-device detection, hardware sleep/wake, brightness control, animated GIF keys, full-deck wallpaper slicing, and sleep screensavers.
-- **[Variables and scheduling](docs/workflows.md)** let you display counters on keys, branch on variable or OBS state, and switch profiles on a weekly schedule.
+- **[Variables, visual workflows and scheduling](docs/workflows.md):** Display counters on keys, branch on variable or OBS state, build and dry-run multi-action flows in the **Visual builder**, and switch profiles on a weekly schedule.
+- **Fast deck editing:** [Find keys (`Ctrl+Shift+F`)](docs/workspace-and-deck.md#find-keys) across all profiles and nested folders, recolor or copy actions across multiple keys with **[Bulk edit](docs/workspace-and-deck.md#bulk-edit)**, duplicate profiles in one click, and troubleshoot hardware with the built-in setup wizard & diagnostics panel.
 - **Multi-action automation:** Reorder steps, add waits, branch on OBS recording or streaming state, and configure error handling. Trigger visible keys with native Windows global shortcuts or desktop shortcut commands on Linux and macOS.
 - **[Community gallery](docs/community-gallery.md)** includes four offline layouts for recording, focus intervals, slide presentations and code review. Preview each key, import a copy or contribute a layout.
 - **[Plugin updates](docs/plugins.md#checking-for-updates)** let you check installed plugins against OpenAction and choose when to install a newer version.
@@ -238,7 +242,8 @@ python build_exe.py --skip-frontend  # Skip npm build if static/ is already up t
 To package and publish platform binaries (with unified `SHA256SUMS.txt`) to GitHub Releases via the `gh` CLI:
 
 ```powershell
-python release.py --version 1.0.0
+python release.py --version 1.6.0                   # Windows .exe / macOS .dmg / Linux .tar.gz
+python3 release.py --version 1.6.0 --linux-appimage # Linux self-contained .AppImage
 ```
 
 ### Landing Page ([akp153.stream](https://akp153.stream))

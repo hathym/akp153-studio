@@ -36,7 +36,7 @@ Go to **Profiles > Community**, choose a layout and select **Add to My Profiles*
 
 ## Supported Hardware
 
-AKP153 Studio communicates directly with the deck over Windows USB HID (`hid.dll` / `setupapi.dll`, Usage Page `0xFFA0`, Usage `0x0001`) without requiring Zadig, WinUSB, or third-party C extensions.
+AKP153 Studio communicates directly with the deck over pure-Python USB HID — Windows `hid.dll` / `setupapi.dll`, Linux `/dev/hidraw*`, and macOS `IOKit.framework` (Usage Page `0xFFA0`, Usage `0x0001`) — without requiring Zadig, WinUSB, or third-party C extensions.
 
 | Vendor ID (`VID`) | Product ID (`PID`) | Device Model | Protocol | Tile Resolution | Key Release Support |
 | :---: | :---: | :--- | :---: | :--- | :---: |
@@ -100,30 +100,34 @@ python run.py --port 8765 --no-browser --no-tray --lan
 | `--host <ip>` | `127.0.0.1` *(or `0.0.0.0` if LAN enabled)* | Override the network bind address. |
 | `--port <num>` | `8765` | HTTP/WebSocket port for Studio and Companion UI. |
 | `--lan` | `False` | Bind to `0.0.0.0` so phones/tablets on the same Wi-Fi can connect to Touch Deck Companion mode. |
-| `--no-browser` | `False` | Do not automatically launch a browser tab on startup. |
-| `--tray` | `True` | Show the Windows System Tray quick-control icon. |
-| `--no-tray` | `False` | Disable the Windows System Tray icon (useful for headless/scripted runs). |
+| `--browser` | `False` | Open Studio in your default web browser instead of the native desktop window. |
+| `--no-browser` | `False` | Do not automatically launch a browser tab or window on startup. |
+| `--tray` | `True` | Show the system tray / menu bar quick-control icon. |
+| `--no-tray` | `False` | Disable the system tray icon (useful for headless/scripted runs). |
 
 ### Environment Variables
 
 | Variable | Description |
 | :--- | :--- |
-| `AKP153_DATA_DIR` | Override the writable data directory (`config.json`, `icons/`, `icon_packs/`). Defaults to `<repo>/data` in source checkouts or `%APPDATA%\AKP153Studio` in frozen builds. |
+| `AKP153_DATA_DIR` | Override the writable data directory (`config.json`, `icons/`, `icon_packs/`). Defaults to `<repo>/data` in source checkouts, or `%APPDATA%\AKP153Studio` (Windows), `~/Library/Application Support/AKP153Studio` (macOS), and `~/.config/akp153-studio` (Linux) in packaged builds. Create a `data/` folder or `portable.flag` beside the executable or `.AppImage` to use portable mode. |
 
 ---
 
-## Windows System Tray & Auto-Start
+## System Tray & Auto-Start
 
-AKP153 Studio places a lightweight tray icon in the Windows notification area so you can keep the deck engine running cleanly in the background:
+AKP153 Studio places a lightweight tray icon in your system notification area (Windows tray, Linux X11 tray, or macOS menu bar in `--browser` mode) so you can keep the deck engine running cleanly in the background:
 
-- **Open AKP153 Studio** *(default double-click)* — Opens the Studio UI.
+- **Open AKP153 Studio** *(default click)* — Opens or focuses the Studio UI.
 - **Open in Default Browser** — Opens the active Studio URL in your browser.
 - **Toggle Deck Sleep** — Immediately sleeps or wakes the physical deck display.
 - **Quit** — Gracefully stops the HID driver, OBS tally monitor, and server.
 
-### Start with Windows
+### Start on Login
 
-Open **Settings → General** and enable **"Start AKP153 Studio in Windows tray on login"**. This writes a per-user startup entry under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (`AKP153Studio`) — no administrator privileges required.
+Open **Settings → General** and enable **"Start AKP153 Studio on login"**. Studio creates a per-user startup entry automatically — no administrator privileges required:
+- **Windows:** `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (`AKP153Studio`)
+- **Linux:** `~/.config/autostart/akp153-studio.desktop` (resolves to the outer `.AppImage` when run as an AppImage)
+- **macOS:** `~/Library/LaunchAgents/com.akp153studio.app.plist`
 
 ---
 

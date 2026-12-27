@@ -45,6 +45,14 @@ Click the magnifying glass in the toolbar, choose **Find keys** from the command
 
 Opening a result changes the live deck's profile, page and folder, then selects the key in the inspector. It does not press the key. Choosing a folder key selects the folder itself for editing. Searching stays local and excludes action parameters such as scripts and webhook URLs.
 
+## Bulk edit
+
+Choose **Bulk edit** in the pages bar to update several configured keys on the current page or folder in one save.
+
+- Click keys in the 6×3 grid (or use **Select all** / **Clear selection**) to choose which slots to change.
+- Check only the style fields you want to overwrite: **Background**, **Gradient end**, **Text**, **Accent**, or **Border** (`Keep existing`, `Show`, `Hide`). Unchecked fields stay untouched on every key.
+- Optionally pick a key under **Primary action** to copy its primary action onto the selected keys. Folders and the source key are automatically excluded, plugin contexts get fresh IDs, and existing long-press actions, alternate toggle states, and global shortcuts remain unchanged.
+
 ## Action Library & Light (Milk) Theme
 
 Click **Library** in the top bar to slide open the searchable **Action Library Drawer**, containing 27 ready-to-use preset cards organized into **AI**, **Widgets**, **Audio & Media**, **OBS Studio**, and **Deck & System**.
@@ -125,7 +133,7 @@ Enable **Long-Press** to assign a second action when a physical key (or Touch De
 
 ## Profiles, Auto-Switching & Starter Templates
 
-Click **Profiles** in the top bar to manage multi-app workflows.
+Click **Profiles** in the top bar to manage multi-app workflows, clone any existing layout with **Duplicate** (creates a fresh independent copy with automatic `(copy)` naming), or import/export `.akp153profile` packages.
 
 | My Profiles & Inline Auto-Switch Editing | 1-Click Starter Templates |
 | :---: | :---: |
@@ -210,7 +218,7 @@ Open **Settings → Appearance** to personalize the Studio interface and back up
 
 ---
 
-[← Getting Started](getting-started.md) · [Next: Actions Reference (26 Types) →](actions-reference.md)
+[← Getting Started](getting-started.md) · [Next: Actions Reference (29 Types) →](actions-reference.md)
 
 ## Weekly switches and shared values
 

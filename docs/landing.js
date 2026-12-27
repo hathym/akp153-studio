@@ -227,7 +227,7 @@ selectPlatform(platforms[/mac/i.test(os) ? 2 : /linux/i.test(os) ? 1 : 0]);
 
 // Keep the bundled release links until all builds for this source version exist.
 async function checkRelease() {
-  const tag = 'v1.4.0';
+  const tag = 'v1.6.0';
   const base = 'https://github.com/hathym/akp153-studio/releases/';
   const links = [...document.querySelectorAll('#install a[href*="/releases/"]')];
   const bundled = $('.build-version').textContent;
@@ -245,7 +245,6 @@ async function checkRelease() {
         (url.startsWith(base + 'download/' + tag + '/') && names.has(url.split('/').pop())))) return;
     links.forEach((link, index) => { link.href = targets[index]; });
     $('.build-version').textContent = tag;
-    $('#workflow-version').textContent = 'New in ' + tag;
   } catch {
     // Offline visitors retain working links to the bundled release.
   }

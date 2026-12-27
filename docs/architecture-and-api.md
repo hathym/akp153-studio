@@ -61,10 +61,16 @@ akp153-studio/
 ├── stop_studio.bat         # Gracefully stop a running Studio instance on Windows
 ├── start_studio.sh         # Portable Linux & macOS launcher
 ├── stop_studio.sh          # Gracefully stop a running Studio instance on Linux & macOS
+├── build_exe.py            # Cross-platform Nuitka standalone builder (Windows, Linux, macOS)
+├── release.py              # Local release packager & GitHub Releases publisher
 ├── backend/
 │   ├── driver.py           # Pure-Python USB HID driver (Windows hid.dll, Linux hidraw, macOS IOKit)
 │   ├── engine.py           # Core state, hardware sync, threads, folder/profile/plugin lifecycle
 │   ├── server.py           # Starlette REST + WebSocket API & LanSecurityMiddleware
+│   ├── automation.py       # Local variables, If / Else conditions, schedules & workflow dry-run preview
+│   ├── config_store.py     # Validation, atomic writes & rotating local configuration backups
+│   ├── profile_package.py  # Single-profile .akp153profile export/import & profile duplication
+│   ├── support.py          # First-run setup state, safe diagnostics summary & optional update checks
 │   ├── plugins/            # OpenAction & Elgato SDK v2/v3 plugin host
 │   │   ├── manifest.py     # manifest.json, CodePaths triples, platform patches & asset resolver
 │   │   ├── installer.py    # Zip-Slip-safe archive extractor, local scanner & global settings store
@@ -196,9 +202,14 @@ Send the profile's existing `schedules` as `previous` and the complete replaceme
 
 ---
 
-### Key navigation (1.6.0)
+### Key navigation, bulk edit, workflow preview & profile duplication (1.6.0)
 
-The local editor calls `POST /api/slots/locate` with a profile ID, page ID, ordered folder key indices and a zero-based key index. For example, `{"profile":"work","page":"home","folders":[3,5],"key":7}` selects key 7 inside folders 3 and 5. Use `[]` for the page root. The response contains the updated Studio state. Invalid addresses return HTTP 400. A missing destination returns HTTP 409 before any profile change.
+All routes below are localhost-only:
+
+- **`POST /api/slots/locate`** — Navigates to a key across profiles, pages, and nested folders without triggering it. Accepts `{"profile":"work","page":"home","folders":[3,5],"key":7}` (`[]` for page root) and returns the updated Studio state. Invalid addresses return HTTP 400; a missing destination returns HTTP 409 before any profile change.
+- **`POST /api/slots/bulk`** — Applies selective style patches (`bg`, `bg2`, `fg`, `accent`, `border`) and/or copies a primary action from a source key across multiple configured keys on the target page/folder. Rejects stale targets with HTTP 409.
+- **`POST /api/workflows/preview`** — Dry-runs a Multi-Action `params` payload (`{"params": {...}, "selected": 0}`), returning a simulated `timeline` of branch decisions, variable changes, and cumulative `wait` duration without executing any actions.
+- **`POST /api/profiles/{pid}/duplicate`** — Clones an existing profile with fresh IDs and automatic `(copy)` naming.
 
 ### Local setup and diagnostics (1.5.0)
 

@@ -32,6 +32,14 @@ Choose a variable or an OBS condition, then configure the **Then** and **Else** 
 
 In a multi-action, **Run when** checks a condition immediately before the step. A skipped step has no delay. An earlier step can update the value used by a later one. To run one of two actions based on a single check, add **If / Else** as a step.
 
+## Visual workflow builder and preview
+
+On any **Multi-Action** key, click **Visual builder** in the Action inspector to edit multi-step workflows in a side-by-side flow map:
+
+- **Build & reorder:** Use **Add Step**, **Add If / Else**, and **Add Wait** (in Sequence mode), drag step cards to reorder them, or click **Duplicate step** to clone the selected step. Changes save automatically as you edit.
+- **Inspect branches at a glance:** Each **If / Else** node displays its **Then** and **Else** branch targets directly on the flow map, along with any conditional guard (`Only if ...`) and configured wait time.
+- **Dry-run preview:** Click **Preview sequence** (or **Preview selected step** in Cycle/Random modes) to simulate variable updates, OBS recording/streaming checks, branch choices, and cumulative wait timing (`ms`) without running any real actions or advancing cycles.
+
 ## Weekly profile switches
 
 Under **Profiles > Automation**, choose a profile, time and weekdays, then select **Add switch**. For example, switch to Work at 09:00 on weekdays and to Stream at 18:30 on Friday. Each switch is a single event. To switch back, add another event. Disable a rule to pause it or remove it to change the time.

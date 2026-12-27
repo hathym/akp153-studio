@@ -5,8 +5,10 @@ These guides cover the **1.6.0 source build** on Windows, Linux and macOS. [Down
 | I want to... | Start here |
 | --- | --- |
 | Connect a deck or try Studio without one | [Installation and USB setup](getting-started.md) |
-| Use an existing layout | [Community gallery](community-gallery.md) or [import a shared profile](workspace-and-deck.md#sharing-one-profile) |
+| Find a key across profiles or bulk-edit a page | [Find keys](workspace-and-deck.md#find-keys) and [Bulk edit](workspace-and-deck.md#bulk-edit) |
+| Build and preview a multi-step workflow | [Visual workflow builder](workflows.md#visual-workflow-builder-and-preview) |
 | Display a score, branch on OBS status or switch profiles at a set time | [Variables, conditions and schedules](workflows.md) |
+| Use an existing layout | [Community gallery](community-gallery.md) or [import a shared profile](workspace-and-deck.md#sharing-one-profile) |
 | Recover a layout after an edit | [Local backups](workspace-and-deck.md#local-backups) |
 | Install or update an OpenAction plugin | [Plugin guide](plugins.md) |
 
