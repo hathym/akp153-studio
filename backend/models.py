@@ -4,20 +4,24 @@ from __future__ import annotations
 
 import copy
 import secrets
+import sys
 import uuid
 from typing import Any
+
+IS_WINDOWS = sys.platform == "win32"
+IS_MACOS = sys.platform == "darwin"
 
 
 ACTION_TYPES = [
     {"id": "none", "label": "None (Display Only)", "category": "General"},
     {"id": "python", "label": "Python Script / Function", "category": "Code"},
-    {"id": "shell", "label": "Shell / PowerShell", "category": "Code"},
+    {"id": "shell", "label": "Shell / Terminal", "category": "Code"},
     {"id": "hotkey", "label": "Hotkey / Push-to-Talk", "category": "Input"},
     {"id": "text", "label": "Type Text", "category": "Input"},
     {"id": "mouse", "label": "Mouse Click / Scroll", "category": "Input"},
     {"id": "open_app", "label": "Open App / File", "category": "System"},
     {"id": "open_url", "label": "Open Website URL", "category": "System"},
-    {"id": "system", "label": "Windows Quick Control", "category": "System"},
+    {"id": "system", "label": "System Quick Control", "category": "System"},
     {"id": "window", "label": "Window Manager", "category": "System"},
     {"id": "media", "label": "Media & Volume", "category": "Media"},
     {"id": "app_volume", "label": "Per-App Volume Mixer", "category": "Media"},
@@ -161,21 +165,33 @@ def create_default_config() -> dict[str, Any]:
         "5": make_slot("widget", {"kind": "clock"}, title="TIME", icon="clock", bg="#0d1526", bg2="#090f1d", accent="#38bdf8"),
         "6": make_slot("media", {"command": "vol_down"}, title="Vol -", icon="volume", accent="#94a3b8"),
         "7": make_slot("media", {"command": "vol_up"}, title="Vol +", icon="volume", accent="#38bdf8"),
-        "8": make_slot("open_app", {"target": "calc.exe", "args": ""}, title="Calc", icon="calc", accent="#a855f7"),
-        "9": make_slot("hotkey", {"keys": "Win+Shift+S"}, title="Snip", subtitle="Screen", icon="keyboard", accent="#fb923c"),
+        "8": make_slot("open_app", {"target": "calc.exe" if IS_WINDOWS else ("Calculator" if IS_MACOS else "gnome-calculator"), "args": ""}, title="Calc", icon="calc", accent="#a855f7"),
+        "9": make_slot("system", {"command": "screenshot"}, title="Snip", subtitle="Screen", icon="keyboard", accent="#fb923c"),
         "10": make_slot("open_url", {"url": "https://github.com"}, title="GitHub", icon="globe", accent="#e2e8f0"),
         "11": make_slot("widget", {"kind": "cpu"}, title="CPU", icon="cpu", bg="#0d1526", bg2="#090f1d", accent="#22c55e"),
         "12": make_slot("brightness", {"mode": "down", "step": 20}, title="Dim -", icon="sun", accent="#94a3b8"),
         "13": make_slot("brightness", {"mode": "up", "step": 20}, title="Bright +", icon="sun", accent="#facc15"),
         "14": make_slot("sleep", {}, title="Sleep", icon="moon", accent="#818cf8"),
-        "15": make_slot("open_app", {"target": "wt.exe", "args": ""}, title="Terminal", icon="terminal", accent="#10b981"),
+        "15": make_slot("open_app", {"target": "wt.exe" if IS_WINDOWS else ("Terminal" if IS_MACOS else "x-terminal-emulator"), "args": ""}, title="Terminal", icon="terminal", accent="#10b981"),
         "16": make_slot("page", {"mode": "next"}, title="Page 2", icon="arrow-right", bg="#172033", bg2="#0e1422", accent="#38bdf8"),
         "17": make_slot("widget", {"kind": "ram"}, title="RAM", icon="ram", bg="#0d1526", bg2="#090f1d", accent="#fb923c"),
     }
 
     page2_slots = {
         "0": make_slot("page", {"mode": "prev"}, title="Back", icon="back", accent="#38bdf8"),
-        "1": make_slot("shell", {"command": "ipconfig | Select-String IPv4"}, title="My IP", icon="network", accent="#06b6d4"),
+        "1": make_slot(
+            "shell",
+            {"shell": "powershell", "command": "ipconfig | Select-String IPv4"}
+            if IS_WINDOWS
+            else (
+                {"shell": "zsh", "command": "ipconfig getifaddr en0 || ifconfig | grep 'inet '"}
+                if IS_MACOS
+                else {"shell": "bash", "command": "ip -4 -br addr"}
+            ),
+            title="My IP",
+            icon="network",
+            accent="#06b6d4",
+        ),
         "2": make_slot("text", {"text": "Hello from AKP153 Studio!"}, title="Type", subtitle="Snippet", icon="keyboard", accent="#a855f7"),
         "3": make_slot("http", {"method": "GET", "url": "https://api.github.com/zen", "headers": {}, "body": ""}, title="GitHub", subtitle="Zen API", icon="webhook", accent="#f59e0b"),
         "4": make_slot(
@@ -206,6 +222,7 @@ def create_default_config() -> dict[str, Any]:
         "screensaver": "",
         "preferred_device_serial": "",
         "lan_access": False,
+        "open_in_browser": False,
         "companion_token": secrets.token_urlsafe(18),
         "obs": {"host": "127.0.0.1", "port": 4455, "password": "", "tally_enabled": False},
         "llm": {
@@ -242,6 +259,7 @@ def ensure_valid_config(raw: dict[str, Any]) -> dict[str, Any]:
     cfg.setdefault("screensaver", "")
     cfg.setdefault("preferred_device_serial", "")
     cfg.setdefault("lan_access", False)
+    cfg.setdefault("open_in_browser", False)
     if not str(cfg.get("companion_token") or "").strip():
         cfg["companion_token"] = secrets.token_urlsafe(18)
     obs = cfg.get("obs")

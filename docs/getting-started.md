@@ -1,0 +1,148 @@
+[← Documentation Home](README.md) · **Getting Started** · [Workspace & Deck](workspace-and-deck.md) · [Actions](actions-reference.md) · [Widgets](widgets-reference.md)
+
+# Getting Started & Hardware Setup
+
+Get AKP153 Studio running on Windows in under two minutes, connect your physical macro deck, and configure startup options.
+
+---
+
+## Prerequisites
+
+| Requirement | Details |
+| :--- | :--- |
+| **Operating System** | Windows 10 or Windows 11 (x64) |
+| **Python** | Python **3.11+** (tested on Python 3.13) |
+| **Hardware** *(Optional)* | Any supported Ajazz AKP153 or Mirabox HSV293-family deck. You can also explore the full Studio UI and Wireless Touch Deck without hardware attached. |
+| **Node.js** *(Dev only)* | Node.js **20+** — only required if modifying the React frontend in `frontend/` (a compiled bundle already ships in `static/`). |
+
+---
+
+## Supported Hardware
+
+AKP153 Studio communicates directly with the deck over Windows USB HID (`hid.dll` / `setupapi.dll`, Usage Page `0xFFA0`, Usage `0x0001`) without requiring Zadig, WinUSB, or third-party C extensions.
+
+| Vendor ID (`VID`) | Product ID (`PID`) | Device Model | Protocol | Tile Resolution | Key Release Support |
+| :---: | :---: | :--- | :---: | :--- | :---: |
+| `0x0300` | `0x3010` | **Ajazz AKP153E (rev. 2)** | v3 | 95×95 keys · 82×82 side LCDs | Yes |
+| `0x0300` | `0x3011` | **Ajazz AKP153R (rev. 2)** | v3 | 95×95 keys · 82×82 side LCDs | Yes |
+| `0x0300` | `0x1010` | **Ajazz AKP153E** | v1 | 85×85 all slots | Press only |
+| `0x0300` | `0x1020` | **Ajazz AKP153R** | v1 | 85×85 all slots | Press only |
+| `0x5548` | `0x6674` | **Ajazz AKP153** | v1 | 85×85 all slots | Press only |
+| `0x5548` | `0x6670` | **Mirabox HSV293S** | v1 | 85×85 all slots | Press only |
+| `0x6603` | `0x1014` | **Mirabox HSV293SV3** | v3 | 95×95 keys · 82×82 side LCDs | Yes |
+| `0x6603` | `0x1005` | **Mirabox HSV293SV3** | v3 | 95×95 keys · 82×82 side LCDs | Yes |
+
+> [!IMPORTANT]
+> **Close the official *Stream Dock AJAZZ* application before starting AKP153 Studio.**
+> Windows HID handles cannot be shared cleanly with the vendor app; if it is still running in the background or system tray, AKP153 Studio will display a connection warning until the official app is exited.
+
+> [!NOTE]
+> **Protocol v3 vs. Protocol v1:** Protocol v3 devices report both *key press* and *key release* hardware events, enabling **Push-to-Talk (Hold Hotkeys)** and hardware **Long-Press** detection (including hold-to-reset on Stopwatch, Countdown, and Note Counter widgets). Protocol v1 devices support full display rendering, brightness, sleep, and single-press actions.
+
+---
+
+## Installation
+
+### 1. Clone the Repository
+
+```powershell
+git clone https://github.com/hathym/akp153-studio.git
+cd akp153-studio
+```
+
+### 2. Create a Virtual Environment & Install Dependencies
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
+
+Key dependencies installed from `requirements.txt`:
+- **Backend & Networking:** `starlette`, `uvicorn`, `python-multipart`, `httpx`, `websockets`
+- **Rendering, QR & Telemetry:** `Pillow`, `psutil`, `segno`
+- **Windows Integration:** `pystray`, `pycaw`, `comtypes`, `winrt-Windows.Media.Control`, `winrt-Windows.Storage.Streams`
+
+### 3. Launch AKP153 Studio
+
+```powershell
+python run.py
+```
+
+Or simply double-click **`start_studio.bat`**, which automatically prefers `py -3.13`, falls back to `py -3` or `python`, and forwards any command-line arguments.
+
+On startup, AKP153 Studio:
+1. Starts the local web server at **`http://127.0.0.1:8765`**.
+2. Opens the Studio UI in your default browser.
+3. Adds an **AKP153 Studio** icon to the Windows System Tray.
+4. Automatically detects and connects to your USB HID macro deck (and retries every 2 seconds if plugged in later).
+
+![AKP153 Studio — Main Workspace](screenshots/studio-main.png)
+
+---
+
+## Command-Line Flags & Environment Variables
+
+Run `python run.py` with optional flags to customize binding, tray, and browser behavior:
+
+```powershell
+python run.py --port 8765 --no-browser --no-tray --lan
+```
+
+| Flag | Default | Description |
+| :--- | :--- | :--- |
+| `--host <ip>` | `127.0.0.1` *(or `0.0.0.0` if LAN enabled)* | Override the network bind address. |
+| `--port <num>` | `8765` | HTTP/WebSocket port for Studio and Companion UI. |
+| `--lan` | `False` | Bind to `0.0.0.0` so phones/tablets on the same Wi-Fi can connect to Touch Deck Companion mode. |
+| `--no-browser` | `False` | Do not automatically launch a browser tab on startup. |
+| `--tray` | `True` | Show the Windows System Tray quick-control icon. |
+| `--no-tray` | `False` | Disable the Windows System Tray icon (useful for headless/scripted runs). |
+
+### Environment Variables
+
+| Variable | Description |
+| :--- | :--- |
+| `AKP153_DATA_DIR` | Override the writable data directory (`config.json`, `icons/`, `icon_packs/`). Defaults to `<repo>/data` in source checkouts or `%APPDATA%\AKP153Studio` in frozen builds. |
+
+---
+
+## Windows System Tray & Auto-Start
+
+AKP153 Studio places a lightweight tray icon in the Windows notification area so you can keep the deck engine running cleanly in the background:
+
+- **Open AKP153 Studio** *(default double-click)* — Opens the Studio UI.
+- **Open in Default Browser** — Opens the active Studio URL in your browser.
+- **Toggle Deck Sleep** — Immediately sleeps or wakes the physical deck display.
+- **Quit** — Gracefully stops the HID driver, OBS tally monitor, and server.
+
+### Start with Windows
+
+Open **Settings → General** and enable **"Start AKP153 Studio in Windows tray on login"**. This writes a per-user startup entry under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (`AKP153Studio`) — no administrator privileges required.
+
+---
+
+## Multi-Device Detection & Switching
+
+If you have more than one Ajazz AKP153 or Mirabox deck connected over USB:
+
+1. Click the **hardware status pill** in the top-left header (e.g., `Ajazz AKP153E (rev. 2) · SN ...`).
+2. View all enumerated HID devices along with their serial numbers and protocol versions.
+3. Click any device to switch immediately. AKP153 Studio remembers your `preferred_device_serial` in `data/config.json`.
+
+---
+
+## First-Run Starter Layout
+
+On first launch, AKP153 Studio generates a ready-to-use **Main Studio** profile with two pages so your deck works out of the box:
+
+- **Page 1 (`Home`):** Media transport (`Prev`, `Play`, `Next`, 2-state `Mute`, `Vol -`, `Vol +`), sample `Python` script, `Calc`, `Snip` (`Win+Shift+S`), `GitHub`, deck `Dim -` / `Bright +` / `Sleep`, Windows `Terminal`, `Page 2` button, and three live side widgets (`TIME`, `CPU`, `RAM`).
+- **Page 2 (`Automation`):** `Back` to Page 1, PowerShell `My IP` script, Unicode `Type` snippet, `GitHub Zen API` webhook, 2-step `Multi` sequence, and side widgets (`DATE` calendar card, `DOWN` network speed, `DISK` usage).
+
+> [!TIP]
+> Want to switch themes or back up your configuration right away? Open **Settings → Appearance** to pick between **Dark (Ink)**, **Light (Milk)**, and **System**, choose your MercuryUI accent material, or export/import `akp153-studio-config.json`.
+
+![Settings — Appearance & Backup](screenshots/studio-settings-appearance.png)
+
+---
+
+[← Documentation Home](README.md) · [Next: Workspace, Tile Designer & Profiles →](workspace-and-deck.md)

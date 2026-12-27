@@ -10,10 +10,17 @@ from __future__ import annotations
 import base64
 import io
 import math
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any, Optional
 
 from PIL import Image, ImageDraw, ImageFont, ImageSequence
+
+IS_WINDOWS = sys.platform == "win32"
+IS_MACOS = sys.platform == "darwin"
+_SYSTEM_FONT_PATHS: dict[str, Optional[str]] = {}
 
 BUILTIN_ICONS = [
     "none",
@@ -72,18 +79,85 @@ def _hex_to_rgb(color: str, fallback: tuple[int, int, int] = (24, 30, 44)) -> tu
         return fallback
 
 
+def _find_linux_font(pattern: str, fallbacks: list[str]) -> Optional[str]:
+    if pattern in _SYSTEM_FONT_PATHS:
+        return _SYSTEM_FONT_PATHS[pattern]
+    for path_str in fallbacks:
+        if Path(path_str).is_file():
+            _SYSTEM_FONT_PATHS[pattern] = path_str
+            return path_str
+    if shutil.which("fc-match"):
+        try:
+            proc = subprocess.run(
+                ["fc-match", "-f", "%{file}", pattern],
+                capture_output=True,
+                text=True,
+                timeout=1.5,
+            )
+            found = proc.stdout.strip()
+            if proc.returncode == 0 and found and Path(found).is_file():
+                _SYSTEM_FONT_PATHS[pattern] = found
+                return found
+        except Exception:
+            pass
+    _SYSTEM_FONT_PATHS[pattern] = None
+    return None
+
+
 def _get_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
-    candidates = (
-        ["segoeuib.ttf", "arialbd.ttf", "segoeui.ttf"]
-        if bold
-        else ["segoeui.ttf", "arial.ttf"]
-    )
-    key = (candidates[0], max(8, size))
+    sz = max(8, size)
+    key = ("bold" if bold else "regular", sz)
     if key in _FONT_CACHE:
         return _FONT_CACHE[key]
+
+    if IS_WINDOWS:
+        candidates = (
+            ["segoeuib.ttf", "arialbd.ttf", "segoeui.ttf"]
+            if bold
+            else ["segoeui.ttf", "arial.ttf"]
+        )
+    elif IS_MACOS:
+        candidates = (
+            [
+                "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+                "/System/Library/Fonts/HelveticaNeue.ttc",
+                "/System/Library/Fonts/SFNS.ttf",
+                "/System/Library/Fonts/Helvetica.ttc",
+            ]
+            if bold
+            else [
+                "/System/Library/Fonts/Supplemental/Arial.ttf",
+                "/System/Library/Fonts/HelveticaNeue.ttc",
+                "/System/Library/Fonts/SFNS.ttf",
+                "/System/Library/Fonts/Helvetica.ttc",
+            ]
+        )
+    else:
+        linux_fallbacks = (
+            [
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+                "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
+                "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+                "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
+                "/usr/share/fonts/noto/NotoSans-Bold.ttf",
+                "/usr/share/fonts/truetype/ubuntu/Ubuntu-B.ttf",
+            ]
+            if bold
+            else [
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                "/usr/share/fonts/TTF/DejaVuSans.ttf",
+                "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+                "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+                "/usr/share/fonts/noto/NotoSans-Regular.ttf",
+                "/usr/share/fonts/truetype/ubuntu/Ubuntu-R.ttf",
+            ]
+        )
+        matched = _find_linux_font("sans:bold" if bold else "sans", linux_fallbacks)
+        candidates = ([matched] if matched else []) + ["DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf"]
+
     for name in candidates:
         try:
-            font = ImageFont.truetype(name, max(8, size))
+            font = ImageFont.truetype(name, sz)
             _FONT_CACHE[key] = font
             return font
         except OSError:
@@ -94,12 +168,34 @@ def _get_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFo
 
 
 def _get_emoji_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
-    key = ("seguiemj.ttf", max(12, size))
+    sz = max(12, size)
+    key = ("emoji", sz)
     if key in _FONT_CACHE:
         return _FONT_CACHE[key]
-    for name in ("seguiemj.ttf", "segoeui.ttf"):
+
+    if IS_WINDOWS:
+        candidates = ["seguiemj.ttf", "segoeui.ttf"]
+    elif IS_MACOS:
+        candidates = [
+            "/System/Library/Fonts/Apple Color Emoji.ttc",
+            "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
+        ]
+    else:
+        matched = _find_linux_font(
+            "emoji",
+            [
+                "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf",
+                "/usr/share/fonts/noto/NotoColorEmoji.ttf",
+                "/usr/share/fonts/truetype/ancient-scripts/Symbola_hint.ttf",
+                "/usr/share/fonts/TTF/Symbola.ttf",
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            ],
+        )
+        candidates = [matched] if matched else []
+
+    for name in candidates:
         try:
-            font = ImageFont.truetype(name, max(12, size))
+            font = ImageFont.truetype(name, sz)
             _FONT_CACHE[key] = font
             return font
         except OSError:

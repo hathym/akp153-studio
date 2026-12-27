@@ -1,0 +1,235 @@
+[← Companion & Security](companion-and-security.md) · **Architecture & API** · [Documentation Home](README.md)
+
+# Architecture, REST / WebSocket API & Troubleshooting
+
+Technical reference for developers, integrators, and power users customizing or automating AKP153 Studio.
+
+---
+
+## System Architecture
+
+```mermaid
+flowchart TB
+    subgraph Frontend ["Frontend (React 19 + TypeScript + MercuryUI)"]
+        APP["Studio Workspace<br/>(App.tsx, HardwareDeck, SlotInspector)"]
+        COMP["Touch Deck Companion<br/>(CompanionView.tsx)"]
+    end
+
+    subgraph Server ["Starlette ASGI Server (backend/server.py)"]
+        MW["LanSecurityMiddleware"]
+        REST["REST Endpoints (/api/*)"]
+        WS["WebSocket Hub (/ws)"]
+    end
+
+    subgraph Engine ["StudioEngine (backend/engine.py)"]
+        STATE["Config, Profiles, Pages,<br/>Nested Folders, Toggles"]
+        RENDER["Pillow 2x Renderer<br/>(renderer.py)"]
+        WIDGETS["WidgetManager<br/>(widgets.py)"]
+        PACKS["IconPackManager<br/>(icon_packs.py)"]
+    end
+
+    subgraph Workers ["Background Threads & Native Controllers"]
+        HID["HID Thread (_hid_loop)<br/>driver.py (hid.dll ctypes)"]
+        TICK["Telemetry & Auto-Switch<br/>(_ticker_loop, 1 Hz)"]
+        ANIM["GIF & Spectrum Loop<br/>(_anim_loop, 4 FPS on demand)"]
+        OBS["ObsTallyMonitor<br/>(obs_ctrl.py, WS v5)"]
+        COM["STA COM Audio Worker<br/>(audio_ctrl.py, pycaw)"]
+    end
+
+    APP <--> MW
+    COMP <--> MW
+    MW <--> REST
+    MW <--> WS
+    REST <--> STATE
+    WS <--> STATE
+    STATE <--> RENDER
+    STATE <--> WIDGETS
+    RENDER <--> PACKS
+    STATE <--> HID
+    TICK --> WIDGETS
+    ANIM --> RENDER
+    OBS --> STATE
+    WIDGETS --> COM
+```
+
+### Module Layout
+
+```text
+akp153-studio/
+├── run.py                  # CLI entrypoint, Uvicorn server, Windows system tray
+├── start_studio.bat        # Portable Windows launcher (prefers Python 3.13)
+├── backend/
+│   ├── driver.py           # Pure-ctypes Windows USB HID driver (Ajazz / Mirabox)
+│   ├── engine.py           # Core state, hardware sync, threads, folder/profile lifecycle
+│   ├── server.py           # Starlette REST + WebSocket API & LanSecurityMiddleware
+│   ├── actions.py          # Native Win32 hotkeys, mouse, shell, Python SDK, soundboard
+│   ├── widgets.py          # 18 live telemetry, timers, weather & custom Python widgets
+│   ├── renderer.py         # 2x supersampled Pillow tile, GIF, emoji & wallpaper renderer
+│   ├── llm_ctrl.py         # OpenAI-compatible client, Screen Vision & AI generators
+│   ├── audio_ctrl.py       # Dedicated STA COM Windows audio switcher, mixer & peak meter
+│   ├── obs_ctrl.py         # OBS WebSocket v5 client & background ObsTallyMonitor
+│   ├── media_smtc.py       # Windows SMTC Now Playing reader with album cover art
+│   ├── icon_packs.py       # .sdIconPack discovery & Zip-Slip-safe importer
+│   ├── window_ctrl.py      # Win32 window management & Unicode clipboard helpers
+│   ├── models.py           # Default config, schema validation & secret redaction
+│   ├── templates.py        # 5 pre-built starter profile templates
+│   ├── paths.py            # Source & frozen-build data directory resolver
+│   └── tray.py             # Windows System Tray & HKCU Run login startup helper
+├── frontend/               # React 19 + TypeScript + Vite + @mercuryui/ui source
+├── static/                 # Pre-built production bundle served by Starlette
+└── tests/                  # Automated unit & security tests
+```
+
+---
+
+## Hardware USB HID Protocol Notes
+
+`backend/driver.py` talks directly to the deck using overlapped Win32 `ReadFile` / `WriteFile` on `hid.dll`:
+- **Logical-to-Hardware Key Map:** The 6×3 grid (`0..17`, where `5`, `11`, `17` are the 3 side LCDs) maps to device indices via `LOGICAL_TO_DEVICE = (12, 9, 6, 3, 0, 15, 13, 10, 7, 4, 1, 16, 14, 11, 8, 5, 2, 17)`.
+- **Image Encoding:** Tiles are rendered at 2× supersampling, downsampled to `95×95` (keys) / `82×82` (side LCDs) on v3 (or `85×85` on v1), rotated `90°` counter-clockwise (`ROTATE_90`), JPEG-encoded (`quality=90`, non-progressive), and streamed in `1024`-byte (v2/v3) or `512`-byte (v1) HID output packets prefixed with `CRT\x00\x00BAT`.
+- **Differential Caching:** `AKP153Device._sent_cache` skips USB transmission whenever a tile's encoded JPEG bytes haven't changed, keeping USB bandwidth minimal.
+
+---
+
+## REST API Reference
+
+Base URL: `http://127.0.0.1:8765` (localhost-only unless explicitly listed in the [LAN Companion allow-list](companion-and-security.md#3-strict-lan-route-allow-list)).
+
+### Deck State, Slots & Hardware
+
+| Method | Endpoint | Description |
+| :---: | :--- | :--- |
+| `GET` | `/api/state` | Full Studio state (device, config, active profile/page/slots, previews, toggles, logs, icons, icon packs, OBS tally, metadata). |
+| `PUT` | `/api/slots/{key}` | Create or update slot `0..17` in the active page/folder. |
+| `DELETE` | `/api/slots/{key}` | Clear slot `0..17`. |
+| `POST` | `/api/slots/swap` | Swap or copy slots (`{"src": 0, "dst": 1, "copy": false}`). |
+| `POST` | `/api/slots/{key}/trigger` | Execute slot action (`{"long": false}` for short press or `{"long": true}` for long press). |
+| `POST` | `/api/device/select` | Switch active USB deck by serial (`{"serial": "..."}`). |
+| `POST` | `/api/brightness` | Set hardware brightness (`{"value": 80}`). |
+| `POST` | `/api/sleep` | Toggle or set sleep state (`{"sleep": true \| false}` or empty body to toggle). |
+
+### Profiles, Pages & Folders
+
+| Method | Endpoint | Description |
+| :---: | :--- | :--- |
+| `POST` | `/api/profiles` | Create blank profile (`{"name": "VS Code", "app_match": "code.exe"}`). |
+| `POST` | `/api/profiles/template` | Create profile from template (`{"template_id": "obs_studio"}`). |
+| `PATCH` | `/api/profiles/{pid}` | Rename profile or update `app_match`. |
+| `DELETE` | `/api/profiles/{pid}` | Delete profile (at least 1 profile is always retained). |
+| `POST` | `/api/profiles/{pid}/activate` | Activate profile manually. |
+| `POST` | `/api/pages` | Add new page to active profile (`{"name": "Macros"}`). |
+| `PATCH` | `/api/pages/{idx}` | Rename page (`{"name": "..."}`). |
+| `DELETE` | `/api/pages/{idx}` | Delete page (at least 1 page is retained). |
+| `POST` | `/api/pages/{idx}/activate` | Switch to 0-based page index. |
+| `POST` | `/api/folder/enter/{key}` | Enter nested Sub-Folder at slot `{key}`. |
+| `POST` | `/api/folder/exit` | Exit current Sub-Folder one level up. |
+| `POST` | `/api/folder/depth/{depth}` | Jump to breadcrumb depth (`0` = root page). |
+
+### Audio, OBS, AI & Assets
+
+| Method | Endpoint | Description |
+| :---: | :--- | :--- |
+| `GET` | `/api/audio/devices` | List active Windows audio playback endpoints. |
+| `GET` | `/api/audio/sessions` | List active Windows per-app audio sessions with volume and mute state. |
+| `POST` | `/api/obs/info` | Test OBS WebSocket v5 and retrieve version, scenes, inputs, and live status. |
+| `POST` | `/api/llm/test` | Test OpenAI-compatible provider and fetch available model IDs. |
+| `POST` | `/api/llm/generate-code` | Python AI Copilot (`{"instruction", "existing_code", "mode", "last_error"}`). |
+| `POST` | `/api/llm/generate-slot` | Generate single key (`{"description", "key"}`). |
+| `POST` | `/api/llm/generate-profile` | Generate complete 18-key profile (`{"description"}`). |
+| `POST` | `/api/llm/auto-style-page` | Harmonize styling across active page slots (`{"palette"}`). |
+| `POST` | `/api/icons/upload` | Multipart upload custom PNG/JPG/WebP/GIF icon (max 10 MB). |
+| `POST` | `/api/icon-packs/import` | Multipart upload `.sdIconPack` / `.zip` archive (max 50 MB). |
+| `GET` | `/api/network/companion` | Get LAN IP, companion URL (with token), and inline QR SVG. |
+| `PATCH` | `/api/settings` | Update general, OBS, LLM, wallpaper, screensaver, startup, or LAN settings. |
+| `GET` | `/api/config/export` | Download JSON config backup (secrets redacted by default; `?include_secrets=1` on localhost). |
+| `POST` | `/api/config/import` | Replace and validate Studio configuration from JSON. |
+| `POST` | `/api/logs/clear` | Clear Activity Console log buffer. |
+| `POST` | `/api/open-browser` | Open Studio URL in default system browser. |
+
+---
+
+## WebSocket Protocol (`/ws`)
+
+Connect to `ws://127.0.0.1:8765/ws` (or `ws://<lan-ip>:8765/ws?token=<companion_token>` from LAN) to receive real-time JSON push messages:
+
+| Message `type` | Payload |
+| :--- | :--- |
+| `init` | Initial full state snapshot (identical to `GET /api/state`). |
+| `state` | Updated full state after profile, page, folder, slot, or settings changes. |
+| `previews` | Map of changed slot indices (`"0".."17"`) to PNG data URLs (`data:image/png;base64,...`). |
+| `device` | Hardware connection, sleep, brightness, and available devices status. |
+| `key_event` | Real-time physical press/release event (`{"key": 4, "pressed": true}`). |
+| `log` | New Activity Console entry (`{"ts": "08:40:12", "level": "ok", "message": "..."}`). |
+| `toast` | UI notification toast (`{"title": "...", "tone": "accent" \| "danger"}`). |
+| `obs_tally` | Updated OBS Live Tally state (`connected`, `recording`, `streaming`, `current_scene`, `muted_inputs`, `chapter_count`). |
+
+---
+
+## Development & Testing
+
+### Frontend Development (React 19 + TypeScript + Vite)
+
+```powershell
+cd frontend
+npm install
+npm run dev        # Start Vite dev server
+npm run typecheck  # Run TypeScript compiler check
+npm run build      # Build production assets into ../static/
+```
+
+### Automated Tests
+
+```powershell
+python -m unittest discover -s tests -v
+```
+
+---
+
+## Troubleshooting FAQ
+
+<details>
+<summary><strong>1. "Failed to open HID device (WinError 32 / 5)" or "Waiting for AKP153…"</strong></summary>
+
+- **Exit the official *Stream Dock AJAZZ* software completely** (including right-clicking its Windows System Tray icon → Quit).
+- Unplug and replug the USB cable directly into a motherboard or powered USB hub port.
+- Verify your deck's VID/PID is listed in [Supported Hardware](getting-started.md#supported-hardware).
+
+</details>
+
+<details>
+<summary><strong>2. OBS WebSocket fails to connect or says "authentication failed"</strong></summary>
+
+- Confirm OBS Studio is running and **Tools → WebSocket Server Settings → Enable WebSocket server** is checked.
+- Verify the **Port** (`4455` by default) and copy the exact **Server Password** into **Settings → Integrations**.
+- For **Chapter Markers**, make sure you are running **OBS 30.2+** and recording in **Hybrid MP4** format.
+
+</details>
+
+<details>
+<summary><strong>3. Phone / Tablet cannot open the QR Code Companion URL</strong></summary>
+
+- Ensure **"Bind on LAN (`0.0.0.0`)"** is enabled in **Settings → Integrations** AND restart AKP153 Studio (or pass `--lan`).
+- Confirm both your PC and phone are on the same Wi-Fi subnet (not guest isolation).
+- Allow TCP port `8765` through **Windows Defender Firewall** for your Private network.
+
+</details>
+
+<details>
+<summary><strong>4. AI request says "exhausted max_tokens while reasoning"</strong></summary>
+
+- Local or cloud reasoning models spend tokens inside `<think>...</think>` before emitting the final answer.
+- Increase **Max Tokens** in **Settings → AI / LLM** (e.g., `4096` or `8192`), or pick a fast non-reasoning model like `gpt-4o-mini`, `gemini-2.5-flash`, or `llama3.2`.
+
+</details>
+
+<details>
+<summary><strong>5. GPU widget displays <code>N/A</code></strong></summary>
+
+- The built-in `gpu` widget queries NVIDIA GPUs via `nvidia-smi`. Systems with AMD or Intel GPUs will display `N/A`.
+- For AMD/Intel GPUs or custom sensors, create a **Custom Python Live Widget** (`python_widget`) to query your preferred hardware telemetry tool!
+
+</details>
+
+---
+
+[← Wireless Companion & Security](companion-and-security.md) · [Back to Documentation Home ↑](README.md)

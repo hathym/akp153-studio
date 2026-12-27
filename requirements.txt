@@ -10,11 +10,12 @@ Pillow>=10.4.0
 psutil>=6.0.0
 segno>=1.6.0
 
-# Windows tray & audio mixer
+# Desktop window & system tray (on Linux, pywebview falls back to browser mode if GTK/Qt bindings are absent)
+pywebview>=5.3
 pystray>=0.19.5
-pycaw>=20240210
-comtypes>=1.4.0
 
-# Optional: Windows Now Playing (SMTC) album art & track info
+# Windows-only audio mixer & Now Playing (SMTC)
+pycaw>=20240210; sys_platform == "win32"
+comtypes>=1.4.0; sys_platform == "win32"
 winrt-Windows.Media.Control>=2.0.0; sys_platform == "win32"
 winrt-Windows.Storage.Streams>=2.0.0; sys_platform == "win32"

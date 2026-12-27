@@ -1,10 +1,18 @@
 # Dependencies & virtual environments
 node_modules/
 .venv/
+.venv-build/
 venv/
 __pycache__/
 *.py[cod]
 *$py.class
+
+# Standalone executable build outputs
+build/
+dist/
+*.build/
+*.dist/
+*.onefile-build/
 
 # User runtime config, secrets, uploaded icons, and imported packs
 data/

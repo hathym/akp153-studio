@@ -7,9 +7,12 @@ import datetime
 import io
 import json
 import math
+import shutil
 import subprocess
+import sys
 import threading
 import time
+from pathlib import Path
 from typing import Any, Optional
 from zoneinfo import ZoneInfo
 
@@ -18,6 +21,9 @@ import psutil
 
 from .media_smtc import get_now_playing
 from .window_ctrl import clipboard_get
+
+IS_WINDOWS = sys.platform == "win32"
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if IS_WINDOWS else 0
 
 
 class WidgetManager:
@@ -72,7 +78,7 @@ class WidgetManager:
                     capture_output=True,
                     text=True,
                     timeout=1.5,
-                    creationflags=subprocess.CREATE_NO_WINDOW,
+                    creationflags=_NO_WINDOW,
                 )
                 if proc.returncode == 0 and proc.stdout.strip():
                     parts = [p.strip() for p in proc.stdout.strip().splitlines()[0].split(",")]
@@ -242,15 +248,13 @@ class WidgetManager:
                 return "Refreshed Python widget"
 
         if kind == "now_playing":
-            from .actions import _send_vk, MEDIA_COMMANDS
-            _send_vk(MEDIA_COMMANDS["play_pause"], key_up=False)
-            time.sleep(0.02)
-            _send_vk(MEDIA_COMMANDS["play_pause"], key_up=True)
+            from .actions import send_media_command
+            send_media_command("play_pause")
             return "Toggled Play / Pause"
 
         if kind in ("cpu", "ram", "disk", "gpu", "net_down", "net_up"):
-            subprocess.Popen(["taskmgr.exe"])
-            return f"Opened Task Manager ({kind})"
+            from .actions import execute_system_action
+            return execute_system_action({"command": "task_manager"})
         return f"Widget ({kind})"
 
     # --- Render Data Extraction ---
@@ -382,8 +386,10 @@ class WidgetManager:
             return {"mode": "gauge", "value": f"{val:.0f}%", "sub": "RAM", "pct": val}
 
         if kind == "disk":
-            val = psutil.disk_usage("C:\\").percent
-            return {"mode": "gauge", "value": f"{val:.0f}%", "sub": "DISK C:", "pct": val}
+            mount = "C:\\" if IS_WINDOWS else "/"
+            label = "DISK C:" if IS_WINDOWS else "DISK /"
+            val = psutil.disk_usage(mount).percent
+            return {"mode": "gauge", "value": f"{val:.0f}%", "sub": label, "pct": val}
 
         if kind == "gpu":
             if self._gpu_util is not None:
@@ -526,9 +532,26 @@ class WidgetManager:
 def _play_timer_beep() -> None:
     def _beep() -> None:
         try:
-            import winsound
+            if IS_WINDOWS:
+                import winsound
 
-            winsound.MessageBeep(winsound.MB_ICONASTERISK)
+                winsound.MessageBeep(winsound.MB_ICONASTERISK)
+                return
+            if sys.platform == "darwin":
+                mac_snd = Path("/System/Library/Sounds/Glass.aiff")
+                if mac_snd.is_file() and shutil.which("afplay"):
+                    subprocess.run(["afplay", str(mac_snd)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3.0)
+                return
+            sound_file = Path("/usr/share/sounds/freedesktop/stereo/complete.oga")
+            if sound_file.is_file():
+                if shutil.which("paplay"):
+                    subprocess.run(["paplay", str(sound_file)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3.0)
+                    return
+                if shutil.which("pw-play"):
+                    subprocess.run(["pw-play", str(sound_file)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3.0)
+                    return
+            if shutil.which("canberra-gtk-play"):
+                subprocess.run(["canberra-gtk-play", "-i", "complete"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3.0)
         except Exception:
             pass
 

@@ -305,6 +305,9 @@ export function ActionParamsEditor({
             options={[
               { value: 'powershell', label: 'PowerShell' },
               { value: 'cmd', label: 'CMD' },
+              { value: 'bash', label: 'Bash' },
+              { value: 'zsh', label: 'zsh' },
+              { value: 'sh', label: 'sh' },
             ]}
           />
         </FormField>
@@ -313,7 +316,7 @@ export function ActionParamsEditor({
             className="studio-code-editor"
             rows={4}
             autoGrow={false}
-            placeholder="Get-Date"
+            placeholder={shell === 'bash' || shell === 'zsh' || shell === 'sh' ? 'date' : 'Get-Date'}
             value={String(params.command || '')}
             onChange={(e) => setParam('command', e.target.value, false)}
           />
@@ -456,8 +459,8 @@ export function ActionParamsEditor({
   if (type === 'system') {
     const cmd = String(params.command || 'lock_screen');
     return (
-      <FormField label="Windows Quick Control">
-        <div className="studio-media-grid" role="radiogroup" aria-label="Windows control">
+      <FormField label="System Quick Control">
+        <div className="studio-media-grid" role="radiogroup" aria-label="System control">
           {SYSTEM_OPTS.map((s) => (
             <button
               key={s.id}
@@ -526,10 +529,10 @@ export function ActionParamsEditor({
           </Button>
         </div>
 
-        <FormField label="Application Process Name" helperText="Pick a running app or type e.g. spotify.exe, discord.exe, chrome.exe.">
+        <FormField label="Application Process Name" helperText="Pick a running app or type e.g. spotify, firefox, discord (or .exe on Windows).">
           <Input
             value={procName}
-            placeholder="spotify.exe"
+            placeholder="spotify"
             list="studio-audio-sessions-list"
             onChange={(e) => setParam('process', e.target.value, false)}
           />
@@ -599,7 +602,7 @@ export function ActionParamsEditor({
         <FormField label="Application / File / Folder">
           <Input
             value={String(params.target || '')}
-            placeholder="calc.exe, wt.exe, or full path"
+            placeholder="calc.exe, Calculator, gnome-calculator, or full path"
             onChange={(e) => setParam('target', e.target.value, false)}
           />
         </FormField>

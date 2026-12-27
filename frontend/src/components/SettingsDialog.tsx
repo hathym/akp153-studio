@@ -3,6 +3,7 @@ import {
   Box,
   Cpu,
   Download,
+  ExternalLink,
   Eye,
   EyeOff,
   GitFork,
@@ -130,6 +131,7 @@ interface SettingsDialogProps {
     screensaver?: string;
     start_with_windows?: boolean;
     lan_access?: boolean;
+    open_in_browser?: boolean;
   }) => void;
   onUploadBackdrop: (kind: 'wallpaper' | 'screensaver', file: File) => Promise<void>;
   onImportConfig: (file: File) => Promise<void>;
@@ -347,7 +349,7 @@ export function SettingsDialog({
                 {/* Hardware & Startup */}
                 <Surface tone="subtle" radius="md" padding={14} className="params-stack">
                   <Text size="xs" weight="semibold" tone="muted">
-                    HARDWARE &amp; WINDOWS
+                    HARDWARE &amp; SYSTEM
                   </Text>
 
                   <label className="studio-switch-row">
@@ -355,7 +357,7 @@ export function SettingsDialog({
                       checked={Boolean(config.auto_switch)}
                       onCheckedChange={(checked) => onUpdateSettings({ auto_switch: checked })}
                     />
-                    <span>Auto-switch profiles when matching Windows app is focused</span>
+                    <span>Auto-switch profiles when matching app is focused</span>
                   </label>
 
                   <label className="studio-switch-row">
@@ -363,8 +365,30 @@ export function SettingsDialog({
                       checked={startWithWindows}
                       onCheckedChange={(checked) => onUpdateSettings({ start_with_windows: checked })}
                     />
-                    <span>Start AKP153 Studio in Windows tray on login</span>
+                    <span>Start AKP153 Studio in system tray on login</span>
                   </label>
+
+                  <label className="studio-switch-row">
+                    <Switch
+                      checked={Boolean(config.open_in_browser)}
+                      onCheckedChange={(checked) => onUpdateSettings({ open_in_browser: checked })}
+                    />
+                    <span>Launch in default browser instead of native desktop window (next launch)</span>
+                  </label>
+
+                  <div className="studio-inline-row-between">
+                    <Text size="xs" tone="muted">
+                      Open the current Studio session in your system default browser.
+                    </Text>
+                    <Button
+                      size="sm"
+                      variant="neutral"
+                      leftIcon={<ExternalLink size={13} />}
+                      onClick={() => void studioApi.openInBrowser()}
+                    >
+                      Open in Browser
+                    </Button>
+                  </div>
 
                   <FormField label="Idle Auto-Sleep (minutes, 0 = never)">
                     <NumberField

@@ -426,6 +426,12 @@ export function App() {
         onUndo={() => void handleUndo()}
         onRedo={() => void handleRedo()}
         onOpenCompanion={() => setCompanionMode(true)}
+        onOpenInBrowser={() => {
+          void studioApi
+            .openInBrowser()
+            .then(() => notify('Opened AKP153 Studio in default browser'))
+            .catch((e) => notify(e.message, 'danger'));
+        }}
       />
 
       <main className="studio-workspace">

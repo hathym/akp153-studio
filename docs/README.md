@@ -1,0 +1,72 @@
+# AKP153 Studio Documentation
+
+> **An open-source, lightweight Windows controller and modern web studio for Ajazz AKP153 / AKP153E / AKP153R and Mirabox HSV293-family LCD macro decks.**
+
+Built with a zero-DLL pure-Python Windows USB HID driver (`ctypes` over `hid.dll`), a real-time Starlette/Uvicorn WebSocket backend, and a React 19 + TypeScript + [MercuryUI](https://github.com/hathym/MercuryUI) frontend.
+
+![AKP153 Studio — Main Workspace & Live Widgets](screenshots/studio-main.png)
+
+---
+
+## Documentation Guides
+
+| Guide | What You Will Learn |
+| :--- | :--- |
+| **[Getting Started & Hardware Setup](getting-started.md)** | Installation, 8 supported Ajazz/Mirabox VID/PID models, CLI flags, Windows System Tray, and first-run walkthrough. |
+| **[Studio Workspace, Tile Designer & Profiles](workspace-and-deck.md)** | Interactive 18-key deck, Action Library, Tile Appearance Designer, `.sdIconPack` packs, animated GIFs, 2-State Toggles, Long-Press, Auto-Switch Profiles, Templates, Sub-Folders, Wallpapers, and Keyboard Shortcuts. |
+| **[Actions Reference (26 Action Types)](actions-reference.md)** | Detailed parameters, options, and examples for every built-in action across Code, Input, Windows System, Audio/Media, OBS, AI, Network, Multi-Action, and Deck control. |
+| **[Live Widgets Reference (18 Widgets)](widgets-reference.md)** | Complete guide to Clock, Calendar, Live Weather, World Clock, Timers, Windows Now Playing (SMTC), System Telemetry, Audio Spectrum, Note Counter, and Custom Python Live Widgets. |
+| **[OBS Studio & Windows Audio](obs-and-audio.md)** | OBS WebSocket v5 setup, Live Tally Sync (`REC` / `LIVE` / scenes / mute / Hybrid MP4 chapters), Windows playback switching, mic mute, per-app volume mixer (`pycaw`), and multi-clip Soundboard. |
+| **[AI Features, AI Studio & Python SDK](ai-and-python-sdk.md)** | OpenAI-compatible providers (OpenAI, Ollama, LM Studio, OpenRouter, Groq, Gemini), 1-Tap AI & Screen Vision keys, AI Studio generators, Python AI Copilot, and full Python Scripting & Widget SDK. |
+| **[Wireless Companion & Security Model](companion-and-security.md)** | Phone/tablet Wi-Fi Touch Deck setup with QR pairing, LAN allow-list boundaries, pairing token authentication, secret redaction, and upload safety. |
+| **[Architecture, API & Troubleshooting](architecture-and-api.md)** | System architecture, USB HID protocol details, complete REST & WebSocket API reference, configuration schema, frontend development, tests, and troubleshooting FAQ. |
+
+---
+
+## Feature Overview
+
+| Pillar | Highlights |
+| :--- | :--- |
+| **Pure-Python USB HID Driver** | Zero external native DLLs (`ctypes` over Windows `hid.dll` / `setupapi.dll`); supports 8 Ajazz & Mirabox variants, multi-device switching, live brightness, sleep/wake, full-deck wallpaper slicing, and sleep screensavers. |
+| **Modern Studio Workspace** | Live hardware mirror (15 tactile 95×95 keys + 3 side 82×82 tiles), drag-and-drop rearrangement, searchable Action Library, Dark (Ink) & Light (Milk) themes, Quick Command Palette (`Ctrl+K`), 30-step Undo/Redo, and cross-page Copy/Paste. |
+| **26 Action Types** | Python scripts, PowerShell/CMD, Hotkeys & Push-to-Talk, Unicode typing, Mouse macros, Win32 Window Manager, Per-App Audio Mixer, Playback Switcher, Soundboard, OBS WebSocket v5, AI Prompt & Vision, HTTP Webhooks, UDP packets, Multi-Actions, and Nested Sub-Folders. |
+| **18 Live Widgets** | Real-time Clock, Tear-off Calendar, Live Weather, World Clock, Stopwatch, Countdown Timer, Windows SMTC Now Playing with album art, CPU/RAM/NVIDIA GPU/Disk/Battery/Network telemetry, Live Audio Spectrum, Note/Counter, and Custom Python Live Widgets. |
+| **OpenAI-Compatible AI** | Works with cloud or 100% local LLMs (Ollama, LM Studio). Includes 1-tap text/vision keys, AI Studio (Single Key, 18-Key Profile, Auto-Style Page), Python AI Copilot, and `ask_ai()` inside custom scripts. |
+| **Wireless Touch Deck** | Turn any phone or tablet on your Wi-Fi into a responsive Touch Deck via QR code — protected by a per-install pairing token and strict localhost-only admin middleware. |
+
+---
+
+## Visual Tour
+
+| Live Telemetry & Information Kanban | Tile Appearance Designer |
+| :---: | :---: |
+| ![Information Kanban Live Widgets](screenshots/studio-kanban-widgets.png) | ![Tile Appearance Designer](screenshots/studio-appearance-designer.png) |
+
+| OBS Live Tally & Chapter Markers | AI Studio (18-Key Profile Generator) |
+| :---: | :---: |
+| ![OBS Live Tally & Chapter Markers](screenshots/studio-obs-chapters.png) | ![AI Studio Profile Generator](screenshots/studio-ai-studio.png) |
+
+| Python 3 Editor & AI Copilot | Wireless Phone / Tablet Touch Deck |
+| :---: | :---: |
+| ![Python Script Editor & AI Copilot](screenshots/studio-python-copilot.png) | ![Wireless Touch Deck Companion](screenshots/studio-companion-touch-deck.png) |
+
+---
+
+## System Architecture at a Glance
+
+```mermaid
+flowchart LR
+    UI["Web Studio & Touch Deck<br/>(React 19 + MercuryUI)"] <-->|"REST + WebSocket (/ws)"| API["Starlette Server<br/>(LanSecurityMiddleware)"]
+    API <--> ENG["StudioEngine<br/>(Profiles, Folders, Widgets, Render)"]
+    ENG <-->|"Pure-ctypes USB HID"| HW["Ajazz AKP153 / Mirabox<br/>(15 Keys + 3 Side LCDs)"]
+    ENG --> ACT["Native Action Executors<br/>(Win32, pycaw, Soundboard, Python)"]
+    ENG <-->|"WebSocket v5"| OBS["OBS Studio<br/>(Commands + Live Tally)"]
+    ENG <-->|"OpenAI-Compat /v1"| LLM["AI / LLM Provider<br/>(OpenAI, Ollama, Gemini...)"]
+```
+
+> [!NOTE]
+> **Disclaimer:** AKP153 Studio is an independent open-source project licensed under the [MIT License](../LICENSE) and is not affiliated with, endorsed by, or associated with Ajazz or Mirabox.
+
+---
+
+**Next:** [Getting Started & Hardware Setup →](getting-started.md)

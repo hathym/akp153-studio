@@ -159,6 +159,7 @@ export interface StudioConfig {
   screensaver?: string;
   preferred_device_serial?: string;
   lan_access?: boolean;
+  open_in_browser?: boolean;
   obs?: ObsConfig;
   llm?: LlmConfig;
   active_profile_id: string;

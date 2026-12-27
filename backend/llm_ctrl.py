@@ -7,12 +7,16 @@ OpenRouter, Groq, Gemini OpenAI-compatibility endpoint, or any custom /v1/chat/c
 from __future__ import annotations
 
 import base64
-import ctypes
-import ctypes.wintypes as w
 import io
 import json
+import os
 import re
+import shutil
+import subprocess
+import sys
+import tempfile
 import time
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -22,9 +26,17 @@ from .models import ACTION_TYPES, default_style, make_slot, new_id
 from .renderer import BUILTIN_ICONS
 from .window_ctrl import clipboard_get, clipboard_set
 
-_user32 = ctypes.WinDLL("user32", use_last_error=True)
-_user32.GetForegroundWindow.restype = w.HWND
-_user32.GetWindowRect.argtypes = [w.HWND, ctypes.POINTER(w.RECT)]
+IS_WINDOWS = sys.platform == "win32"
+IS_LINUX = sys.platform.startswith("linux")
+IS_MACOS = sys.platform == "darwin"
+
+if IS_WINDOWS:
+    import ctypes
+    import ctypes.wintypes as w
+
+    _user32 = ctypes.WinDLL("user32", use_last_error=True)
+    _user32.GetForegroundWindow.restype = w.HWND
+    _user32.GetWindowRect.argtypes = [w.HWND, ctypes.POINTER(w.RECT)]
 
 
 def _normalize_base_url(raw: str) -> str:
@@ -184,17 +196,87 @@ def ask_ai_simple(
     return chat_completion(llm_cfg, msgs, model_override=model)
 
 
-def capture_screen_data_url(mode: str = "screen_window") -> str:
-    """Capture active window or full screen as a resized JPEG data URL for Vision LLMs."""
+def _grab_linux_screen(mode: str) -> Image.Image:
+    """Capture active window or full screen on Linux (Wayland & X11)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        out_path = Path(tmp) / "capture.png"
+        is_wayland = bool(os.environ.get("WAYLAND_DISPLAY"))
+
+        # Wayland-native tools first
+        if is_wayland and shutil.which("grim"):
+            proc = subprocess.run(["grim", str(out_path)], capture_output=True, timeout=6.0)
+            if proc.returncode == 0 and out_path.is_file():
+                return Image.open(out_path).copy()
+
+        # Desktop-native screenshot CLIs (work on both Wayland & X11 in GNOME/KDE)
+        if shutil.which("gnome-screenshot"):
+            cmd = ["gnome-screenshot", "-w", "-f", str(out_path)] if mode == "screen_window" else ["gnome-screenshot", "-f", str(out_path)]
+            proc = subprocess.run(cmd, capture_output=True, timeout=6.0)
+            if proc.returncode == 0 and out_path.is_file():
+                return Image.open(out_path).copy()
+
+        if shutil.which("spectacle"):
+            cmd = ["spectacle", "-b", "-n", "-a", "-o", str(out_path)] if mode == "screen_window" else ["spectacle", "-b", "-n", "-f", "-o", str(out_path)]
+            proc = subprocess.run(cmd, capture_output=True, timeout=6.0)
+            if proc.returncode == 0 and out_path.is_file():
+                return Image.open(out_path).copy()
+
+        # X11 CLIs
+        if shutil.which("scrot"):
+            cmd = ["scrot", "-u", str(out_path)] if mode == "screen_window" else ["scrot", str(out_path)]
+            proc = subprocess.run(cmd, capture_output=True, timeout=6.0)
+            if proc.returncode == 0 and out_path.is_file():
+                return Image.open(out_path).copy()
+
+        if shutil.which("import"):
+            target_win = "root"
+            if mode == "screen_window" and shutil.which("xdotool"):
+                wid = subprocess.run(["xdotool", "getactivewindow"], capture_output=True, text=True, timeout=2.0)
+                if wid.returncode == 0 and wid.stdout.strip():
+                    target_win = wid.stdout.strip()
+            proc = subprocess.run(["import", "-window", target_win, str(out_path)], capture_output=True, timeout=6.0)
+            if proc.returncode == 0 and out_path.is_file():
+                return Image.open(out_path).copy()
+
+    # Fallback: Pillow ImageGrab (supports X11/xcb on Linux)
     bbox = None
     if mode == "screen_window":
-        hwnd = _user32.GetForegroundWindow()
-        if hwnd:
-            rect = w.RECT()
-            if _user32.GetWindowRect(hwnd, ctypes.byref(rect)):
-                if rect.right - rect.left > 40 and rect.bottom - rect.top > 40:
-                    bbox = (rect.left, rect.top, rect.right, rect.bottom)
-    img = ImageGrab.grab(bbox=bbox, all_screens=(bbox is None))
+        from .window_ctrl import _linux_active_window_geometry
+        geom = _linux_active_window_geometry()
+        if geom and geom[2] > 40 and geom[3] > 40:
+            bbox = (geom[0], geom[1], geom[0] + geom[2], geom[1] + geom[3])
+    return ImageGrab.grab(bbox=bbox)
+
+
+def _grab_macos_screen(mode: str) -> Image.Image:
+    """Capture screen on macOS using built-in `screencapture` (with Pillow fallback)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        out_path = Path(tmp) / "capture.png"
+        if shutil.which("screencapture"):
+            proc = subprocess.run(["screencapture", "-x", str(out_path)], capture_output=True, timeout=6.0)
+            if proc.returncode == 0 and out_path.is_file():
+                return Image.open(out_path).copy()
+    return ImageGrab.grab()
+
+
+def capture_screen_data_url(mode: str = "screen_window") -> str:
+    """Capture active window or full screen as a resized JPEG data URL for Vision LLMs."""
+    if IS_WINDOWS:
+        bbox = None
+        if mode == "screen_window":
+            hwnd = _user32.GetForegroundWindow()
+            if hwnd:
+                rect = w.RECT()
+                if _user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+                    if rect.right - rect.left > 40 and rect.bottom - rect.top > 40:
+                        bbox = (rect.left, rect.top, rect.right, rect.bottom)
+        img = ImageGrab.grab(bbox=bbox, all_screens=(bbox is None))
+    elif IS_LINUX:
+        img = _grab_linux_screen(mode)
+    elif IS_MACOS:
+        img = _grab_macos_screen(mode)
+    else:
+        img = ImageGrab.grab()
     # Cap resolution to 1280px max dimension for fast, token-efficient vision requests
     max_dim = 1280
     if max(img.size) > max_dim:
@@ -335,16 +417,17 @@ def generate_python_code(
     last_error: str = "",
 ) -> str:
     """AI Python Copilot for inline scripts and scheduled Python Live Widgets."""
+    platform_name = "Windows" if IS_WINDOWS else ("macOS" if IS_MACOS else "Linux")
     if mode == "widget":
         sys_msg = (
-            "You write short, clean Python 3.13 live widget scripts for AKP153 Studio (Windows LCD macro deck). "
+            f"You write short, clean Python 3 live widget scripts for AKP153 Studio ({platform_name} LCD macro deck). "
             "Available globals: httpx, psutil, datetime, json, math, clipboard_get. "
             "Set variables: value (short string <=8 chars), subtitle (<=11 chars), optional pct (float 0..100 for gauge bar), optional accent ('#hex'). "
             "Return ONLY raw Python code without markdown fences or explanations."
         )
     else:
         sys_msg = (
-            "You write concise, safe Python 3.13 scripts for AKP153 Studio (Windows LCD macro deck). "
+            f"You write concise, safe Python 3 scripts for AKP153 Studio ({platform_name} LCD macro deck). "
             "Built-in globals already injected: slot, toggled, httpx, psutil, set_tile_text(title, sub), "
             "set_tile_color(bg, accent=None, bg2=None, fg=None), set_tile_icon(icon), set_tile_emoji(emoji), "
             "set_brightness(0..100), switch_profile(id), goto_page(idx), enter_folder(k), exit_folder(), "
@@ -372,7 +455,11 @@ def generate_python_code(
 def generate_slot_from_prompt(llm_cfg: dict[str, Any], description: str) -> dict[str, Any]:
     """Generate a single complete AKP153 SlotConfig from a natural language description."""
     action_ids = [a["id"] for a in ACTION_TYPES]
-    sys_msg = f"""You design single macro-deck keys for AKP153 Studio (Windows 95x95 LCD keys).
+    platform_name = "Windows" if IS_WINDOWS else ("macOS" if IS_MACOS else "Linux")
+    shell_hint = "powershell" if IS_WINDOWS else ("zsh" if IS_MACOS else "bash")
+    app_hint = "calc.exe" if IS_WINDOWS else ("Calculator" if IS_MACOS else "gnome-calculator")
+    proc_hint = "spotify.exe" if IS_WINDOWS else "spotify"
+    sys_msg = f"""You design single macro-deck keys for AKP153 Studio ({platform_name} 95x95 LCD keys).
 Return ONLY a valid JSON object matching this schema (no markdown, no explanation):
 {{
   "action": {{"type": "<one of {action_ids}>", "params": {{...}}}},
@@ -391,15 +478,15 @@ Return ONLY a valid JSON object matching this schema (no markdown, no explanatio
 }}
 Action param hints:
 - python: {{"mode":"inline","code":"..."}}
-- shell: {{"shell":"powershell","command":"...","detached":false}}
+- shell: {{"shell":"{shell_hint}","command":"...","detached":false}}
 - hotkey: {{"keys":"Ctrl+Shift+S","hold":false}}
 - text: {{"text":"..."}}
-- open_app: {{"target":"calc.exe","args":""}}
+- open_app: {{"target":"{app_hint}","args":""}}
 - open_url: {{"url":"https://..."}}
 - system: {{"command":"lock_screen|sleep_pc|show_desktop|screenshot|task_manager|close_active_app|switch_display|dnd_notifications|screen_bright_up|screen_bright_down"}}
 - window: {{"command":"always_on_top|next_monitor|snap_left|snap_right|snap_center|maximize|minimize"}}
 - media: {{"command":"play_pause|prev|next|stop|vol_up|vol_down|vol_mute"}}
-- app_volume: {{"process":"spotify.exe","mode":"mute|up|down|set","step":10,"value":50}}
+- app_volume: {{"process":"{proc_hint}","mode":"mute|up|down|set","step":10,"value":50}}
 - audio_device: {{"mode":"cycle|mic_mute"}}
 - obs: {{"command":"toggle_record|toggle_stream|toggle_vcam|set_scene|toggle_mute|create_chapter|toggle_studio_mode|trigger_transition|screenshot","scene":"","input":"","chapter_name":""}}
 - ai_prompt: {{"prompt":"...","input_mode":"selection|clipboard|screen_window|screen_full|static","output_mode":"replace_paste|clipboard|type|console"}}
@@ -436,19 +523,23 @@ Action param hints:
 
 def generate_profile_from_prompt(llm_cfg: dict[str, Any], description: str) -> dict[str, Any]:
     """Generate a full 18-slot AKP153 profile (15 main keys + 3 side widgets at slots 5, 11, 17)."""
+    platform_name = "Windows" if IS_WINDOWS else ("macOS" if IS_MACOS else "Linux")
+    shell_hint = "powershell" if IS_WINDOWS else ("zsh" if IS_MACOS else "bash")
+    app_hint = "code.exe" if IS_WINDOWS else ("Visual Studio Code" if IS_MACOS else "code")
+    match_hint = "blender.exe" if IS_WINDOWS else "blender"
     sys_msg = f"""You build complete 18-key macro deck profiles for Ajazz AKP153 (slots "0".."17", where "5","11","17" are the 3 right-hand side LCD info tiles).
 Return ONLY valid JSON:
 {{
   "name": "<Profile Name>",
-  "app_match": "<optional windows exe like blender.exe or empty>",
+  "app_match": "<optional {platform_name} process name like {match_hint} or empty>",
   "page_name": "<short page name>",
   "slots": {{
     "0": {{"action": {{"type": "...", "params": {{}}}}, "style": {{"title": "...", "subtitle": "", "icon": "...", "emoji": "", "bg": "#131926", "bg2": "#0d111b", "accent": "#FF784F"}}}},
     ...
   }}
 }}
-Use realistic Windows hotkeys/actions for the requested app/workflow, concise <=9-char titles, harmonious dark backgrounds with vibrant Mercury palette accents (#FF784F, #FFE58F, #E5F5BC, #B8B8FF, #AFE4FF, #FFC9D8, #38bdf8, #22c55e), and useful live widgets in slots "5", "11", "17".
-Action param keys: hotkey={{"keys":"Ctrl+Shift+P"}}, shell={{"shell":"powershell","command":"..."}}, open_app={{"target":"code.exe","args":""}}, open_url={{"url":"https://..."}}, media={{"command":"play_pause|prev|next|vol_up|vol_down|vol_mute"}}, system={{"command":"lock_screen|show_desktop|screenshot|task_manager"}}, window={{"command":"always_on_top|snap_left|snap_right|maximize"}}, widget={{"kind":"clock|calendar|cpu|ram|gpu|stopwatch|countdown|now_playing|audio_meter"}}.
+Use realistic {platform_name} hotkeys/actions for the requested app/workflow, concise <=9-char titles, harmonious dark backgrounds with vibrant Mercury palette accents (#FF784F, #FFE58F, #E5F5BC, #B8B8FF, #AFE4FF, #FFC9D8, #38bdf8, #22c55e), and useful live widgets in slots "5", "11", "17".
+Action param keys: hotkey={{"keys":"Ctrl+Shift+P"}}, shell={{"shell":"{shell_hint}","command":"..."}}, open_app={{"target":"{app_hint}","args":""}}, open_url={{"url":"https://..."}}, media={{"command":"play_pause|prev|next|vol_up|vol_down|vol_mute"}}, system={{"command":"lock_screen|show_desktop|screenshot|task_manager"}}, window={{"command":"always_on_top|snap_left|snap_right|maximize"}}, widget={{"kind":"clock|calendar|cpu|ram|gpu|stopwatch|countdown|now_playing|audio_meter"}}.
 Valid built-in icons: {BUILTIN_ICONS}.
 Valid action types: {[a['id'] for a in ACTION_TYPES]}.
 """

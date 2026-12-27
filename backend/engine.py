@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import sys
 import threading
 import time
 from collections import deque
@@ -63,7 +64,7 @@ class StudioEngine:
         # Long-press & push-to-talk runtime state
         self._long_timers: dict[int, threading.Timer] = {}
         self._long_fired: set[int] = set()
-        self._held_vks: dict[int, list[int]] = {}
+        self._held_vks: dict[int, list[Any]] = {}
 
         self._device: Optional[AKP153Device] = None
         self._last_error: str = ""
@@ -753,6 +754,7 @@ class StudioEngine:
         screensaver: Optional[str] = None,
         start_with_windows: Optional[bool] = None,
         lan_access: Optional[bool] = None,
+        open_in_browser: Optional[bool] = None,
     ) -> None:
         wallpaper_changed = False
         with self._lock:
@@ -762,6 +764,8 @@ class StudioEngine:
                 self.config["sleep_timeout_min"] = max(0, int(sleep_timeout_min))
             if lan_access is not None:
                 self.config["lan_access"] = bool(lan_access)
+            if open_in_browser is not None:
+                self.config["open_in_browser"] = bool(open_in_browser)
             if isinstance(obs, dict):
                 cur_obs = self.config.setdefault("obs", {"host": "127.0.0.1", "port": 4455, "password": "", "tally_enabled": False})
                 if "host" in obs:
@@ -1019,7 +1023,8 @@ class StudioEngine:
                     with self._lock:
                         for p in self.config["profiles"]:
                             rule = (p.get("app_match") or "").strip().lower()
-                            if rule and (fg == rule or rule in fg):
+                            rule_base = rule[:-4] if (sys.platform != "win32" and rule.endswith(".exe")) else rule
+                            if rule and (fg == rule or rule in fg or (rule_base and (fg == rule_base or rule_base in fg))):
                                 matched_id = p["id"]
                                 break
                         cur_id = self.config["active_profile_id"]

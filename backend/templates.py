@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+import sys
 from typing import Any
 
 from .models import default_style, make_slot, new_id
 
+IS_WINDOWS = sys.platform == "win32"
+IS_MACOS = sys.platform == "darwin"
+
 PROFILE_TEMPLATES = [
     {
         "id": "windows_control",
-        "name": "Windows Control",
-        "description": "Quick Windows controls, audio switcher, mic mute, calculator, snip, and telemetry.",
+        "name": "System Control",
+        "description": "Quick system controls, audio switcher, mic mute, calculator, screenshot, and telemetry.",
     },
     {
         "id": "media_console",
@@ -39,7 +43,7 @@ def build_template_profile(template_id: str) -> dict[str, Any]:
     if template_id == "windows_control":
         slots = {
             "0": make_slot("system", {"command": "show_desktop"}, title="Desktop", icon="app", accent="#38bdf8"),
-            "1": make_slot("open_app", {"target": "calc.exe"}, title="Calc", icon="calc", accent="#FF784F"),
+            "1": make_slot("open_app", {"target": "calc.exe" if IS_WINDOWS else ("Calculator" if IS_MACOS else "gnome-calculator")}, title="Calc", icon="calc", accent="#FF784F"),
             "2": make_slot("system", {"command": "task_manager"}, title="Task Mgr", icon="cpu", accent="#22c55e"),
             "3": make_slot("system", {"command": "screenshot"}, title="Snip", icon="keyboard", accent="#a855f7"),
             "4": make_slot("system", {"command": "switch_display"}, title="Display", icon="layers", accent="#FFE58F"),
@@ -62,11 +66,11 @@ def build_template_profile(template_id: str) -> dict[str, Any]:
             "12": make_slot("media", {"command": "vol_down"}, title="Vol −", icon="volume", accent="#94a3b8"),
             "13": make_slot("media", {"command": "vol_up"}, title="Vol +", icon="volume", accent="#38bdf8"),
             "14": make_slot("media", {"command": "vol_mute"}, title="Mute", icon="mute", accent="#f43f5e"),
-            "15": make_slot("open_app", {"target": "explorer.exe"}, title="Files", icon="folder", accent="#E5F5BC"),
+            "15": make_slot("open_app", {"target": "explorer.exe" if IS_WINDOWS else "~"}, title="Files", icon="folder", accent="#E5F5BC"),
             "16": make_slot("sleep", {}, title="Sleep", icon="moon", accent="#818cf8"),
             "17": make_slot("widget", {"kind": "clock"}, title="TIME", icon="clock", bg="#141824", bg2="#0b0e16", accent="#38bdf8"),
         }
-        return {"id": new_id("prof"), "name": "Windows Control", "app_match": "", "pages": [{"id": new_id("page"), "name": "Controls", "slots": slots}]}
+        return {"id": new_id("prof"), "name": "System Control", "app_match": "", "pages": [{"id": new_id("page"), "name": "Controls", "slots": slots}]}
 
     if template_id == "media_console":
         slots = {
@@ -112,7 +116,7 @@ def build_template_profile(template_id: str) -> dict[str, Any]:
             "13": make_slot("obs", {"command": "screenshot"}, title="Snap", icon="star", accent="#AFE4FF"),
             "17": make_slot("widget", {"kind": "gpu"}, title="GPU", icon="bolt", bg="#141824", bg2="#0b0e16", accent="#FF784F"),
         }
-        return {"id": new_id("prof"), "name": "OBS Studio", "app_match": "obs64.exe", "pages": [{"id": new_id("page"), "name": "Broadcast", "slots": slots}]}
+        return {"id": new_id("prof"), "name": "OBS Studio", "app_match": "obs64.exe" if IS_WINDOWS else "obs", "pages": [{"id": new_id("page"), "name": "Broadcast", "slots": slots}]}
 
     if template_id == "info_kanban":
         slots = {
@@ -139,10 +143,10 @@ def build_template_profile(template_id: str) -> dict[str, Any]:
 
     # Default: dev_studio
     slots = {
-        "0": make_slot("open_app", {"target": "wt.exe"}, title="Terminal", icon="terminal", accent="#22c55e"),
-        "1": make_slot("hotkey", {"keys": "Ctrl+Shift+P"}, title="Palette", subtitle="VS Code", icon="keyboard", accent="#38bdf8"),
+        "0": make_slot("open_app", {"target": "wt.exe" if IS_WINDOWS else ("Terminal" if IS_MACOS else "x-terminal-emulator")}, title="Terminal", icon="terminal", accent="#22c55e"),
+        "1": make_slot("hotkey", {"keys": "Cmd+Shift+P" if IS_MACOS else "Ctrl+Shift+P"}, title="Palette", subtitle="VS Code", icon="keyboard", accent="#38bdf8"),
         "2": make_slot("hotkey", {"keys": "Ctrl+`"}, title="Toggle", subtitle="Term", icon="terminal", accent="#FFE58F"),
-        "3": make_slot("shell", {"command": "git status -sb"}, title="Git Stat", icon="layers", accent="#FF784F"),
+        "3": make_slot("shell", {"shell": "powershell" if IS_WINDOWS else ("zsh" if IS_MACOS else "bash"), "command": "git status -sb"}, title="Git Stat", icon="layers", accent="#FF784F"),
         "4": make_slot("python", {"mode": "inline", "code": "import sys, platform\nprint(f'Python {sys.version.split()[0]} on {platform.node()}')"}, title="Py Info", icon="python", accent="#facc15"),
         "5": make_slot("widget", {"kind": "countdown", "duration_sec": 1500}, title="POMO", icon="clock", bg="#141824", bg2="#0b0e16", accent="#FF784F"),
         "6": make_slot("open_url", {"url": "https://github.com"}, title="GitHub", icon="globe", accent="#FAF9F6"),
@@ -151,4 +155,4 @@ def build_template_profile(template_id: str) -> dict[str, Any]:
         "11": make_slot("widget", {"kind": "cpu"}, title="CPU", icon="cpu", bg="#141824", bg2="#0b0e16", accent="#22c55e"),
         "17": make_slot("widget", {"kind": "ram"}, title="RAM", icon="ram", bg="#141824", bg2="#0b0e16", accent="#f59e0b"),
     }
-    return {"id": new_id("prof"), "name": "Developer Studio", "app_match": "code.exe", "pages": [{"id": new_id("page"), "name": "Dev", "slots": slots}]}
+    return {"id": new_id("prof"), "name": "Developer Studio", "app_match": "code.exe" if IS_WINDOWS else "code", "pages": [{"id": new_id("page"), "name": "Dev", "slots": slots}]}

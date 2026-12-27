@@ -117,7 +117,10 @@ export const studioApi = {
     screensaver?: string;
     start_with_windows?: boolean;
     lan_access?: boolean;
+    open_in_browser?: boolean;
   }) => request<{ ok: boolean }>('/api/settings', 'PATCH', patch),
+
+  openInBrowser: () => request<{ ok: boolean; url: string }>('/api/open-browser', 'POST'),
 
   uploadIcon: async (file: File) => {
     const fd = new FormData();

@@ -1,0 +1,21 @@
+# AKP153 Studio udev rules for Ajazz AKP153 / Mirabox HSV293-family LCD decks
+# Numbered 70- so TAG+="uaccess" runs before systemd's 73-seat-late.rules.
+# Install:
+#   sudo cp contrib/70-akp153-studio.rules /etc/udev/rules.d/
+#   sudo udevadm control --reload-rules && sudo udevadm trigger
+
+# Ajazz AKP153E (rev. 2)
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0300", ATTRS{idProduct}=="3010", MODE="0666", TAG+="uaccess"
+# Ajazz AKP153R (rev. 2)
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0300", ATTRS{idProduct}=="3011", MODE="0666", TAG+="uaccess"
+# Ajazz AKP153E
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0300", ATTRS{idProduct}=="1010", MODE="0666", TAG+="uaccess"
+# Ajazz AKP153R
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0300", ATTRS{idProduct}=="1020", MODE="0666", TAG+="uaccess"
+# Ajazz AKP153
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="5548", ATTRS{idProduct}=="6674", MODE="0666", TAG+="uaccess"
+# Mirabox HSV293S
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="5548", ATTRS{idProduct}=="6670", MODE="0666", TAG+="uaccess"
+# Mirabox HSV293SV3
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="6603", ATTRS{idProduct}=="1014", MODE="0666", TAG+="uaccess"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="6603", ATTRS{idProduct}=="1005", MODE="0666", TAG+="uaccess"

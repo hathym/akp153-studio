@@ -2,6 +2,7 @@ import {
   Check,
   Command,
   Cpu,
+  ExternalLink,
   Layers,
   LayoutGrid,
   Moon,
@@ -47,6 +48,7 @@ interface StudioHeaderProps {
   onUndo: () => void;
   onRedo: () => void;
   onOpenCompanion: () => void;
+  onOpenInBrowser: () => void;
 }
 
 export function StudioHeader({
@@ -68,6 +70,7 @@ export function StudioHeader({
   onUndo,
   onRedo,
   onOpenCompanion,
+  onOpenInBrowser,
 }: StudioHeaderProps) {
   const statusTone =
     wsStatus !== 'online'
@@ -309,6 +312,17 @@ export function StudioHeader({
         >
           {device.asleep ? 'Wake' : 'Sleep'}
         </Button>
+
+        <Tooltip content="Open in Default Browser" side="bottom">
+          <IconButton
+            variant="neutral"
+            size="sm"
+            aria-label="Open in default browser"
+            onClick={onOpenInBrowser}
+          >
+            <ExternalLink size={15} />
+          </IconButton>
+        </Tooltip>
 
         <Tooltip content="Wireless Touch Deck Mode" side="bottom">
           <IconButton

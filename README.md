@@ -1,8 +1,8 @@
 # AKP153 Studio
 
-An open-source, lightweight Windows controller and modern web studio for **Ajazz AKP153 / AKP153E / AKP153R** and **Mirabox HSV293**-family LCD macro decks.
+An open-source, lightweight **Windows, Linux & macOS** controller and modern web/desktop studio for **Ajazz AKP153 / AKP153E / AKP153R** and **Mirabox HSV293**-family LCD macro decks.
 
-Built with a zero-DLL pure-Python USB HID driver (`ctypes` over Windows `hid.dll`), a Starlette/Uvicorn real-time WebSocket backend, and a React 19 + TypeScript + [MercuryUI](https://github.com/hathym/MercuryUI) frontend.
+Built with a zero-dependency pure-Python USB HID driver (`ctypes` over Windows `hid.dll`, native `/dev/hidraw*` on Linux, and native `IOKit.framework` on macOS), a Starlette/Uvicorn real-time WebSocket backend, and a React 19 + TypeScript + [MercuryUI](https://github.com/hathym/MercuryUI) frontend.
 
 > **Disclaimer:** AKP153 Studio is an independent open-source project and is not affiliated with, endorsed by, or associated with Ajazz or Mirabox.
 
@@ -10,7 +10,29 @@ Built with a zero-DLL pure-Python USB HID driver (`ctypes` over Windows `hid.dll
 
 ---
 
+## Documentation
+
+Browse the complete, illustrated documentation suite in [`docs/`](docs/README.md):
+
+| Guide | Topics Covered |
+| :--- | :--- |
+| **[Documentation Home](docs/README.md)** | Full feature matrix, visual tour, and architecture overview |
+| **[Getting Started & Hardware Setup](docs/getting-started.md)** | Install, supported VID/PID decks, CLI flags, system tray & auto-start |
+| **[Studio Workspace, Tile Designer & Profiles](docs/workspace-and-deck.md)** | Deck layout, Action Library, Tile Designer, `.sdIconPack`, GIFs, 2-State & Long-Press, Profiles, Templates, Sub-Folders, Wallpapers & Shortcuts |
+| **[Actions Reference (26 Types)](docs/actions-reference.md)** | All 26 action types with parameters, modes, and examples |
+| **[Live Widgets Reference (18 Widgets)](docs/widgets-reference.md)** | Clock, Calendar, Weather, World Clock, Timers, SMTC Now Playing, Telemetry, Spectrum & Python Live Widgets |
+| **[OBS Studio & Windows Audio](docs/obs-and-audio.md)** | OBS WebSocket v5, Live Tally Sync, Hybrid MP4 Chapters, Playback Switcher, Per-App Mixer & Soundboard |
+| **[AI Features, AI Studio & Python SDK](docs/ai-and-python-sdk.md)** | OpenAI/Ollama/LM Studio/Gemini setup, 1-Tap AI & Vision keys, AI Studio, Python Copilot & Scripting SDK |
+| **[Wireless Companion & Security Model](docs/companion-and-security.md)** | Phone/Tablet QR Touch Deck, LAN allow-list, pairing token & secret redaction |
+| **[Architecture, API & Troubleshooting](docs/architecture-and-api.md)** | HID protocol, REST & WebSocket `/ws` API reference, dev workflow & FAQ |
+
+---
+
 ## Screenshots
+
+| Information Kanban (18 Live Widgets) | Tile Appearance Designer |
+| :---: | :---: |
+| ![Information Kanban Live Widgets](docs/screenshots/studio-kanban-widgets.png) | ![Tile Appearance Designer](docs/screenshots/studio-appearance-designer.png) |
 
 | OBS Live Tally & Chapter Markers | OBS Audio Source Mute & Synced Inputs |
 | :---: | :---: |
@@ -20,20 +42,20 @@ Built with a zero-DLL pure-Python USB HID driver (`ctypes` over Windows `hid.dll
 | :---: | :---: |
 | ![Python 3 Syntax Editor & AI Copilot](docs/screenshots/studio-python-copilot.png) | ![AI Studio Profile & Key Generator](docs/screenshots/studio-ai-studio.png) |
 
-| Light (Milk) Theme & Draggable Action Library |
-| :---: |
-| ![Light Mode & Action Library Drawer](docs/screenshots/studio-light-library.png) |
+| Light (Milk) Theme & Draggable Action Library | Wireless Phone / Tablet Touch Deck |
+| :---: | :---: |
+| ![Light Mode & Action Library Drawer](docs/screenshots/studio-light-library.png) | ![Wireless Touch Deck Companion](docs/screenshots/studio-companion-touch-deck.png) |
 
 ---
 
 ## Features
 
-- **Pure-Python Windows USB HID Driver:** Supports 8 Ajazz / Mirabox VID/PID variants with multi-device detection, hardware sleep/wake, brightness control, animated GIF keys, full-deck wallpaper slicing, and sleep screensavers.
-- **Profiles, Pages, & Nested Sub-Folders:** Auto-switch profiles based on the focused Windows `.exe`, 1-click starter templates, undo/redo (`Ctrl+Z` / `Ctrl+Y`), cross-page copy/paste, and drag-and-drop key rearrangement.
+- **Pure-Python Cross-Platform USB HID Driver (Windows, Linux & macOS):** Supports 8 Ajazz / Mirabox VID/PID variants with multi-device detection, hardware sleep/wake, brightness control, animated GIF keys, full-deck wallpaper slicing, and sleep screensavers.
+- **Profiles, Pages, & Nested Sub-Folders:** Auto-switch profiles based on the focused application, 1-click starter templates, undo/redo (`Ctrl+Z` / `Ctrl+Y`), cross-page copy/paste, and drag-and-drop key rearrangement.
 - **26 Action Types & 18 Live Widgets:**
-  - **Widgets:** Clock, Tear-off Calendar, Live Weather, World Clock, Stopwatch, Countdown Timer, Windows Now Playing (SMTC album art), CPU / RAM / NVIDIA GPU / Disk / Battery / Network Speed, Live Audio Spectrum Bars, Note/Counter, and **Custom Python Live Widgets**.
-  - **Audio & OBS Studio:** Windows playback device switcher, mic mute toggle, per-app volume mixer (`pycaw`), multi-clip soundboard, and OBS WebSocket v5 control (recording, streaming, scenes, source visibility, audio mute, Hybrid MP4 chapter markers) with live REC / LIVE / active-scene / audio-mute / chapter-counter tally sync.
-  - **Windows Automation:** Hotkeys (tap or hold), Push-to-Talk, Unicode typing, shell commands, Win32 window manager (Always-on-Top, monitor cycling, snap), mouse macros, webhooks, and inline/file Python scripts with a syntax-highlighted editor.
+  - **Widgets:** Clock, Tear-off Calendar, Live Weather, World Clock, Stopwatch, Countdown Timer, Now Playing album art (Windows SMTC, Linux MPRIS via `playerctl`, macOS Spotify/Music & `nowplaying-cli`), CPU / RAM / NVIDIA GPU / Disk / Battery / Network Speed, Live Audio Spectrum Bars, Note/Counter, and **Custom Python Live Widgets**.
+  - **Audio & OBS Studio:** Playback device switcher, mic mute toggle, per-app volume mixer (`pycaw` on Windows, `pactl`/`wpctl` on Linux; `osascript` + optional `SwitchAudioSource` on macOS), multi-clip soundboard (`winmm` / `ffplay` / `afplay`), and OBS WebSocket v5 control (recording, streaming, scenes, source visibility, audio mute, Hybrid MP4 chapter markers) with live REC / LIVE / active-scene / audio-mute / chapter-counter tally sync.
+  - **Desktop Automation:** Hotkeys (tap or hold), Push-to-Talk, Unicode typing, shell commands (PowerShell/CMD/Bash/zsh/sh), window manager, mouse macros, webhooks, and inline/file Python scripts with a syntax-highlighted editor.
 - **OpenAI-Compatible AI Integration:**
   - Works with OpenAI, local **Ollama**, **LM Studio**, **OpenRouter**, **Groq**, **Google Gemini (OpenAI-compat)**, or any custom `/v1` endpoint.
   - **1-Tap AI Prompt & Screen Vision Keys** (selected text, clipboard, active window screenshot, or full screen -> paste, clipboard, type, or console).
@@ -61,14 +83,14 @@ Built with a zero-DLL pure-Python USB HID driver (`ctypes` over Windows `hid.dll
 
 ---
 
-## Quick Start (Windows)
+## Quick Start
 
 ### Prerequisites
-- **Windows 10 / 11**
+- **Windows 10 / 11**, **Linux** (X11 or Wayland), or **macOS** (Apple Silicon & Intel)
 - **Python 3.11+** (tested on Python 3.13)
 - *(Optional, only for frontend development)* **Node.js 20+**
 
-### Install & Run
+### Windows Install & Run
 
 ```powershell
 git clone https://github.com/hathym/akp153-studio.git
@@ -81,12 +103,73 @@ pip install -r requirements.txt
 python run.py
 ```
 
-Or double-click **`start_studio.bat`**. AKP153 Studio opens at `http://127.0.0.1:8765` and places a quick-control icon in the Windows System Tray.
+Or double-click **`start_studio.bat`**. AKP153 Studio opens at `http://127.0.0.1:8765` and places a quick-control icon in the system tray.
+
+### Linux Install & Run
+
+1. **Install udev rules** so your user can access `/dev/hidraw*` without `sudo`:
+
+```bash
+git clone https://github.com/hathym/akp153-studio.git
+cd akp153-studio
+
+sudo cp contrib/70-akp153-studio.rules /etc/udev/rules.d/
+sudo udevadm control --reload-rules && sudo udevadm trigger
+```
+
+*(Replug the deck if it was already connected.)*
+
+2. **Create a virtualenv and launch:**
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+
+./start_studio.sh
+# Or explicitly open in browser:
+python3 run.py --browser
+```
+
+3. **Optional Linux desktop utilities** (install only what you use):
+   - **Audio output switcher, mic mute & per-app mixer:** `pulseaudio-utils` / `pipewire-pulse` (`pactl`) or `wireplumber` (`wpctl`)
+   - **Now Playing widget & media transport:** `playerctl`
+   - **Hotkeys, typing & mouse macros:** `xdotool` (X11) or `ydotool` / `wtype` (Wayland)
+   - **Window manager (snap, Always-on-Top, monitor cycle):** `wmctrl`, `xdotool`, `xrandr` (X11)
+   - **Clipboard (AI Prompt & Python SDK):** `wl-clipboard` (Wayland) or `xclip` / `xsel` (X11)
+   - **Soundboard:** `ffmpeg` (`ffplay`), `mpv`, `pipewire-utils` (`pw-play`), or `pulseaudio-utils` (`paplay`)
+   - **Screen Vision capture:** `grim` (Wayland), `gnome-screenshot`, `spectacle`, or `scrot`
+   - **Screen brightness:** `brightnessctl`
+   - **Native desktop window (instead of browser fallback):** GTK/WebKitGTK (`python3-gi`, `gir1.2-webkit2-4.1`) or PyQt/PySide
+
+### macOS Install & Run
+
+```bash
+git clone https://github.com/hathym/akp153-studio.git
+cd akp153-studio
+
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+
+./start_studio.sh
+# Or run in browser + menu bar icon mode:
+./start_studio.sh --browser
+```
+
+- **macOS Permissions (System Settings -> Privacy & Security):**
+  - **Input Monitoring:** Grant to Terminal / Python if macOS blocks reading key presses from the USB HID deck.
+  - **Accessibility:** Required for global hotkeys, Unicode typing, mouse macros, and window snapping.
+  - **Screen Recording:** Required only if you use AI Screen Vision keys.
+- **Optional Homebrew utilities:**
+  - **Audio output switcher:** `brew install switchaudio-osx` (`SwitchAudioSource`)
+  - **System-wide Now Playing (browsers/Podcasts in addition to Spotify & Apple Music):** `brew install nowplaying-cli`
+  - **Display brightness:** `brew install brightness`
 
 ### CLI Flags
 
-```powershell
-python run.py --port 8765 --no-browser --no-tray --lan
+```bash
+python run.py --port 8765 --browser --no-browser --no-tray --lan
 ```
 
 ---
@@ -128,24 +211,27 @@ python -m unittest discover -s tests -v
 
 ```text
 akp153-studio/
-├── run.py                  # CLI entrypoint, Uvicorn server, Windows system tray
+├── run.py                  # CLI entrypoint, Uvicorn server, native window & system tray
 ├── start_studio.bat        # Portable Windows launcher
+├── start_studio.sh         # Portable Linux & macOS launcher
+├── contrib/
+│   └── 70-akp153-studio.rules  # Linux udev rules for non-root /dev/hidraw access
 ├── backend/
-│   ├── driver.py           # Pure-ctypes Windows USB HID driver (Ajazz / Mirabox)
+│   ├── driver.py           # Pure-Python USB HID driver (Windows ctypes, Linux hidraw, macOS IOKit)
 │   ├── engine.py           # Core state, hardware sync, folder/profile lifecycle
 │   ├── server.py           # Starlette REST + WebSocket API & LAN security middleware
 │   ├── actions.py          # Hotkeys, shell, Python SDK, soundboard, system actions
 │   ├── widgets.py          # 18 live telemetry & custom Python widgets
 │   ├── renderer.py         # Pillow 95x95 / 82x82 tile, GIF, emoji & wallpaper renderer
 │   ├── llm_ctrl.py         # OpenAI-compatible client, Screen Vision & AI generators
-│   ├── audio_ctrl.py       # Thread-safe STA COM Windows audio mixer & peak meter
+│   ├── audio_ctrl.py       # Audio mixer & switcher (Windows pycaw, Linux pactl/wpctl, macOS CoreAudio)
 │   ├── obs_ctrl.py         # OBS WebSocket v5 controller & live tally monitor
-│   ├── media_smtc.py       # Windows SMTC Now Playing reader
+│   ├── media_smtc.py       # Now Playing reader (Windows SMTC, Linux MPRIS, macOS AppleScript/nowplaying-cli)
 │   ├── icon_packs.py       # .sdIconPack discovery & Zip-Slip-safe importer
-│   ├── window_ctrl.py      # Win32 window & clipboard helpers
+│   ├── window_ctrl.py      # Window & clipboard helpers (Win32, Linux X11/Wayland, macOS)
 │   ├── models.py           # Schema defaults, validation & secret redaction
 │   ├── templates.py        # 1-click starter deck templates
-│   └── tray.py             # Windows System Tray & login startup registry helper
+│   └── tray.py             # System Tray & login autostart (Registry, XDG Autostart, macOS LaunchAgent)
 ├── frontend/               # React 19 + TypeScript + Vite + @mercuryui/ui source
 ├── static/                 # Compiled frontend bundle served by Starlette
 └── tests/                  # Automated unit & security tests

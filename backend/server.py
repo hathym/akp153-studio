@@ -8,6 +8,7 @@ import io
 import json
 import re
 import socket
+import webbrowser
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -33,14 +34,22 @@ from .llm_ctrl import (
 )
 from .models import ACTION_TYPES, redact_config_secrets
 from .obs_ctrl import get_obs_info
+from .paths import get_bundle_dir, get_data_dir
 from .renderer import BUILTIN_ICONS
 from .templates import PROFILE_TEMPLATES
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+PROJECT_ROOT = get_bundle_dir()
 STATIC_DIR = PROJECT_ROOT / "static"
-DATA_DIR = PROJECT_ROOT / "data"
+DATA_DIR = get_data_dir()
 
 engine = StudioEngine(DATA_DIR)
+_STUDIO_URL: str = ""
+
+
+def set_studio_url(url: str) -> None:
+    """Register the active localhost Studio URL for the Open-in-Browser endpoint."""
+    global _STUDIO_URL
+    _STUDIO_URL = url
 
 
 MAX_ICON_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
@@ -286,8 +295,19 @@ async def api_settings(request: Request) -> JSONResponse:
         screensaver=body.get("screensaver"),
         start_with_windows=body.get("start_with_windows"),
         lan_access=body.get("lan_access"),
+        open_in_browser=body.get("open_in_browser"),
     )
     return JSONResponse({"ok": True})
+
+
+async def api_open_browser(request: Request) -> JSONResponse:
+    url = _STUDIO_URL
+    if not url:
+        host = request.headers.get("host") or "127.0.0.1:8765"
+        scheme = request.url.scheme or "http"
+        url = f"{scheme}://{host}"
+    webbrowser.open(url)
+    return JSONResponse({"ok": True, "url": url})
 
 
 async def api_upload_icon(request: Request) -> JSONResponse:
@@ -535,6 +555,7 @@ routes = [
     Route("/api/pages/{idx:int}", api_delete_page, methods=["DELETE"]),
     Route("/api/pages/{idx:int}/activate", api_activate_page, methods=["POST"]),
     Route("/api/settings", api_settings, methods=["PATCH"]),
+    Route("/api/open-browser", api_open_browser, methods=["POST"]),
     Route("/api/icons/upload", api_upload_icon, methods=["POST"]),
     Route("/api/icon-packs/import", api_import_icon_pack, methods=["POST"]),
     Route("/api/audio/devices", api_list_audio_devices, methods=["GET"]),
