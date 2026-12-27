@@ -31,6 +31,8 @@ export interface MultiStep {
   type: string;
   params: Record<string, unknown>;
   delay_ms: number;
+  condition?: string;
+  continue_on_error?: boolean;
 }
 
 export interface SlotAction {
@@ -39,6 +41,7 @@ export interface SlotAction {
 }
 
 export interface SlotConfig {
+  shortcut?: string;
   action: SlotAction;
   style: SlotStyle;
   toggle_enabled: boolean;
@@ -295,6 +298,7 @@ export interface LogEntry {
 }
 
 export interface StudioMeta {
+  native_shortcuts?: boolean;
   action_types: ActionTypeMeta[];
   builtin_icons: string[];
   profile_templates?: ProfileTemplateMeta[];

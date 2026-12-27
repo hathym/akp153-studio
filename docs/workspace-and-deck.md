@@ -198,3 +198,15 @@ Open **Settings → Appearance** to personalize the Studio interface and back up
 ---
 
 [← Getting Started](getting-started.md) · [Next: Actions Reference (26 Types) →](actions-reference.md)
+
+## Global shortcuts
+
+In the key inspector, expand **Global shortcut**. On Windows choose a combination to trigger the key while its page or folder is visible, including when Studio is minimized. Choose **Unassigned** to release it. Duplicate assignments on the same page are rejected. If another application owns the combination, Studio reports it in the activity log. Copying a key clears the copy's binding.
+
+On Linux, assign the displayed command to a custom keyboard shortcut in desktop settings. On macOS, paste it into a Run Shell Script action in Shortcuts and assign a keyboard shortcut. These commands trigger the current occupant of that position. Studio must be running on the same computer.
+
+## Sharing one profile
+
+In **Profiles**, choose **Export** beside a profile to save a `.akp153profile` file. The 32 MiB limit includes encoded icons. Packages include pages, folders, both visual states, embedded raster icons and plugin identifiers. Studio leaves out global settings, automatic application matching and global shortcuts. Review the file for private scripts, webhook URLs, headers and plugin settings before sharing.
+
+Choose **Import profile** and check the preview. Only import files from sources you trust. Profiles may contain executable actions and live Python widgets. Import adds an inactive copy with fresh IDs, leaving the active deck in place. Install listed plugins separately and check local paths, external profile links and audio files before use.

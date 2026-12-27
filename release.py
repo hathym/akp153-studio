@@ -611,7 +611,16 @@ def _gh_download_existing_checksums(gh: str, tag: str, repo: str = "") -> str:
 
 def default_release_notes(version: str) -> str:
     changes = ""
-    if version == "1.1.1":
+    if version == "1.2.0":
+        changes = """### Automation and profile sharing
+
+- Reorder multi-action steps, configure actions in full, add waits and choose how to handle failures.
+- Run steps conditionally using live OBS recording and streaming status.
+- Trigger visible keys with Windows global shortcuts or desktop shortcut commands on Linux and macOS.
+- Share a single profile with its custom icons and a plugin list. Import adds an inactive copy.
+
+"""
+    elif version == "1.1.1":
         changes = """### Reliability improvements
 
 - Studio keeps five local configuration backups. Restore one under Settings > Appearance.

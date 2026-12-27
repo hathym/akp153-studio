@@ -14,7 +14,7 @@ from typing import Any, Optional
 
 import psutil
 
-from . import config_store
+from . import config_store, shortcuts
 from .actions import execute_action, get_foreground_process_name, send_hotkey_down, send_hotkey_up
 from .audio_ctrl import get_master_audio_peak
 from .driver import AKP153Device, KEY_COUNT, SIDE_SLOTS, find_devices
@@ -647,6 +647,8 @@ class StudioEngine:
             }:
                 raise StaleSlotError("Deck changed. Return to the original page or folder to retry.")
             original = slots.get(str(slot_key))
+            if slot_data and slot_data.get("shortcut"):
+                shortcuts.bindings({**slots, str(slot_key): slot_data})
             if slot_data is None:
                 slots.pop(str(slot_key), None)
             else:
@@ -692,6 +694,7 @@ class StudioEngine:
             dst_val = copy.deepcopy(slots.get(str(dst_key)))
             if copy_mode:
                 if src_val is not None:
+                    src_val.pop("shortcut", None)
                     if (src_val.get("action") or {}).get("type") == "elgato_plugin":
                         src_val["action"].setdefault("params", {})["context_id"] = new_id("ctx")
                     slots[str(dst_key)] = src_val
@@ -904,7 +907,8 @@ class StudioEngine:
         self._broadcast("state", self.get_full_state())
 
     # --- Triggering Actions ---
-    def trigger_slot(self, slot_key: int, source: str = "deck", is_long: bool = False) -> None:
+    def trigger_slot(self, slot_key: int, source: str = "deck", is_long: bool = False,
+                     shortcut: str | None = None) -> None:
         self._last_activity = time.monotonic()
         if self._asleep:
             self.toggle_sleep(False)
@@ -915,7 +919,7 @@ class StudioEngine:
             slots = self.get_active_slots_dict()
             slot_str = str(slot_key)
             slot_cfg = copy.deepcopy(slots.get(slot_str))
-            if not slot_cfg:
+            if not slot_cfg or (shortcut and slot_cfg.get("shortcut") != shortcut):
                 return
 
             toggled = False
@@ -1198,6 +1202,10 @@ class StudioEngine:
         t_anim.start()
         self.obs_tally.start()
         self._threads = [t_hid, t_tick, t_anim]
+        if sys.platform == "win32":
+            listener = threading.Thread(target=shortcuts.watch, args=(self,), name="akp153-shortcuts", daemon=True)
+            listener.start()
+            self._threads.append(listener)
 
     def stop(self) -> None:
         self._stop_event.set()

@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { studioApi } from '../api/studioApi';
+import { useMemo, useRef, useState } from 'react';
 import { Check, Layers, Plus, Sparkles, Trash2 } from 'lucide-react';
 import {
   Badge,
@@ -172,6 +173,40 @@ export function ProfileManagerDialog({
   const [newName, setNewName] = useState('');
   const [newApp, setNewApp] = useState('');
   const [creating, setCreating] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const [message, setMessage] = useState('');
+  const [pending, setPending] = useState<{ doc: unknown; description: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const inspect = async (file: File) => {
+    setPending(null);
+    setMessage('');
+    try {
+      if (file.size > 32 * 1024 * 1024) throw new Error('Maximum package size is 32 MiB.');
+      const doc = JSON.parse(await file.text());
+      if (doc?.format !== 'akp153-profile-v1' || !Array.isArray(doc.profile?.pages)) {
+        throw new Error('Choose a Studio .akp153profile file.');
+      }
+      const dependencies = Array.isArray(doc.plugins) && doc.plugins.length ? ` / Plugins: ${doc.plugins.join(', ')}` : '';
+      setPending({ doc, description: `${doc.profile.name} / ${doc.profile.pages.length} page(s) / ${Object.keys(doc.icons || {}).length} icon(s)${dependencies}` });
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : 'Cannot read this file.');
+    }
+  };
+
+  const importPending = async () => {
+    if (!pending) return;
+    setBusy(true);
+    try {
+      const result = await studioApi.importProfile(pending.doc);
+      setMessage(`Imported ${result.name}. Choose Use to activate it.`);
+      setPending(null);
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : 'Import failed');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -253,6 +288,12 @@ export function ProfileManagerDialog({
                   Use
                 </Button>
               )}
+              <Button size="sm" variant="ghost" aria-label={`Export ${p.name}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setMessage('');
+                  void studioApi.exportProfile(p.id, p.name).catch((err) => setMessage(err.message));
+                }}>Export</Button>
               <DeleteProfilePopover
                 profile={p}
                 disabled={profiles.length <= 1}
@@ -303,6 +344,27 @@ export function ProfileManagerDialog({
               </div>
 
               <Divider />
+
+              <div className="params-stack">
+                <input ref={input} hidden type="file" accept=".akp153profile,application/json"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (file) void inspect(file);
+                  }} />
+                {pending ? <>
+                  <Text size="sm">{pending.description}</Text>
+                  <Text size="xs" tone="muted">Only import trusted profiles. They can run scripts and commands. Install required plugins separately.</Text>
+                  <div className="studio-field-row">
+                    <Button size="sm" disabled={busy} onClick={() => void importPending()}>Import as new profile</Button>
+                    <Button size="sm" variant="ghost" disabled={busy} onClick={() => setPending(null)}>Cancel</Button>
+                  </div>
+                </> : <>
+                  <Button size="sm" variant="neutral" onClick={() => input.current?.click()}>Import profile</Button>
+                  <Text size="xs" tone="muted">Exports include icons and action settings. Check scripts, webhooks and plugin settings for secrets before sharing.</Text>
+                </>}
+                {message && <div role="status">{message}</div>}
+              </div>
 
               <form onSubmit={handleCreate} className="studio-new-profile-form">
                 <Text size="xs" weight="semibold" tone="muted">

@@ -104,6 +104,21 @@ export const studioApi = {
   setFolderDepth: (depth: number) =>
     request<{ ok: boolean }>(`/api/folder/depth/${depth}`, 'POST'),
 
+  exportProfile: async (id: string, name: string) => {
+    await flushEdits?.();
+    const res = await fetch(`/api/profiles/${encodeURIComponent(id)}/export`);
+    if (!res.ok) throw new Error((await res.json()).error || 'Export failed');
+    const href = URL.createObjectURL(await res.blob());
+    const link = document.createElement('a');
+    link.href = href;
+    link.download = `${name.replace(/[^a-zA-Z0-9 _-]/g, '_')}.akp153profile`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(href), 30000);
+  },
+
+  importProfile: (doc: unknown) =>
+    request<{ name: string }>('/api/profiles/import', 'POST', doc),
+
   createProfile: (name: string, app_match: string) =>
     request<{ ok: boolean }>('/api/profiles', 'POST', { name, app_match }),
 

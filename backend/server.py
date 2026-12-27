@@ -8,6 +8,7 @@ import io
 import json
 import re
 import socket
+import sys
 import webbrowser
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -24,7 +25,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from .audio_ctrl import list_audio_sessions, list_playback_devices
 from .driver import KEY_COUNT
-from . import config_store
+from . import config_store, profile_package
 from .engine import StaleSlotError, StudioEngine
 from .llm_ctrl import (
     auto_style_slots,
@@ -127,6 +128,7 @@ class LanSecurityMiddleware(BaseHTTPMiddleware):
 
 def _meta_payload() -> dict:
     return {
+        "native_shortcuts": sys.platform == "win32",
         "action_types": ACTION_TYPES,
         "builtin_icons": BUILTIN_ICONS,
         "profile_templates": PROFILE_TEMPLATES,
@@ -254,6 +256,27 @@ async def api_folder_depth(request: Request) -> JSONResponse:
     depth = int(request.path_params["depth"])
     engine.exit_to_depth(depth)
     return JSONResponse({"ok": True})
+
+
+async def api_profile_package(request: Request) -> Response:
+    try:
+        if request.method == "GET":
+            payload = await asyncio.to_thread(profile_package.export_profile, engine, request.path_params["pid"])
+            return Response(payload, media_type="application/json", headers={
+                "Content-Disposition": 'attachment; filename="Studio.akp153profile"',
+                "Cache-Control": "no-store",
+            })
+        data = bytearray()
+        async for part in request.stream():
+            if len(data) + len(part) > profile_package.LIMIT:
+                return JSONResponse({"error": "Profile exceeds 32 MiB."}, status_code=413)
+            data.extend(part)
+        name = await asyncio.to_thread(profile_package.import_profile, engine, data)
+        return JSONResponse({"name": name})
+    except (ValueError, RecursionError) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    except OSError:
+        return JSONResponse({"error": "Could not read or write profile files."}, status_code=500)
 
 
 async def api_create_profile(request: Request) -> JSONResponse:
@@ -773,6 +796,8 @@ routes = [
     Route("/api/folder/enter/{key:int}", api_enter_folder, methods=["POST"]),
     Route("/api/folder/exit", api_exit_folder, methods=["POST"]),
     Route("/api/folder/depth/{depth:int}", api_folder_depth, methods=["POST"]),
+    Route("/api/profiles/import", api_profile_package, methods=["POST"]),
+    Route("/api/profiles/{pid}/export", api_profile_package, methods=["GET"]),
     Route("/api/profiles", api_create_profile, methods=["POST"]),
     Route("/api/profiles/template", api_create_profile_template, methods=["POST"]),
     Route("/api/profiles/{pid}", api_update_profile, methods=["PATCH"]),

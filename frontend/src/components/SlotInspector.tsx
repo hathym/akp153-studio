@@ -41,6 +41,7 @@ import { BuiltinVectorIcon } from './BuiltinVectorIcon';
 import { ImageCropDialog } from './ImageCropDialog';
 
 interface SlotInspectorProps {
+  nativeShortcuts?: boolean;
   selectedKey: number;
   rawSlot?: SlotConfig;
   previewSrc: string;
@@ -86,6 +87,7 @@ function ColorWell({
 }
 
 export function SlotInspector({
+  nativeShortcuts,
   selectedKey,
   rawSlot,
   previewSrc,
@@ -310,6 +312,28 @@ export function SlotInspector({
                   </Select.Portal>
                 </Select.Root>
               </FormField>
+
+              <details className="studio-shortcut">
+                <summary>Global shortcut{slot.shortcut ? ` / ${slot.shortcut}` : ''}</summary>
+                {nativeShortcuts ? <>
+                  <Text size="xs" tone="muted">Triggers this key while its page or folder is visible, even with Studio minimized.</Text>
+                  <select aria-label="Global shortcut" className="studio-step-condition"
+                    value={slot.shortcut || ''}
+                    onChange={(e) => onUpdateSlot({ ...slot, shortcut: e.target.value }, true)}>
+                    <option value="">Unassigned</option>
+                    {['Ctrl+Alt', 'Ctrl+Shift', 'Alt+Shift', 'Ctrl+Alt+Shift'].map((mods) => (
+                      <optgroup key={mods} label={mods}>
+                        {[...'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', ...Array.from({ length: 11 }, (_, i) => `F${i + 1}`)].map((key) =>
+                          <option key={key} value={`${mods}+${key}`}>{mods}+{key}</option>)}
+                      </optgroup>
+                    ))}
+                  </select>
+                </> : <>
+                  <Text size="xs" tone="muted">Bind this command in your desktop shortcut settings to trigger this position on the active page.</Text>
+                  <Input readOnly aria-label="Desktop shortcut command" onFocus={(e) => e.target.select()}
+                    value={`curl -fsS -X POST http://127.0.0.1:${window.location.port === '5173' ? '8765' : window.location.port}/api/slots/${selectedKey}/trigger`} />
+                </>}
+              </details>
 
               <ActionParamsEditor
                 action={slot.action}

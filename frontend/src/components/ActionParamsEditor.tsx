@@ -1220,6 +1220,13 @@ export function ActionParamsEditor({
     const mode = String(params.mode || 'sequence');
     const steps: MultiStep[] = Array.isArray(params.steps) ? (params.steps as MultiStep[]) : [];
 
+    const move = (from: number, to: number) => {
+      if (!Number.isInteger(from) || from < 0 || from >= steps.length || from === to || to < 0 || to >= steps.length) return;
+      const next = [...steps];
+      next.splice(to, 0, ...next.splice(from, 1));
+      updateSteps(next, true);
+    };
+
     const updateSteps = (nextSteps: MultiStep[], immediate: boolean) => {
       setParam('steps', nextSteps, immediate);
     };
@@ -1241,16 +1248,25 @@ export function ActionParamsEditor({
         </FormField>
 
         {steps.map((step, idx) => {
-          const meta =
-            MULTI_STEP_TYPES.find((t) => t.id === step.type) || MULTI_STEP_TYPES[0];
-          const fieldKey = meta.fieldKey;
-          const stepParams = step.params || {};
+          const meta = MULTI_STEP_TYPES.find((t) => t.id === step.type);
+          const patch = (change: Partial<MultiStep>, immediate = true) =>
+            updateSteps(steps.map((s, i) => i === idx ? { ...s, ...change } : s), immediate);
           return (
             <Surface key={idx} tone="subtle" radius="md" padding={12} className="studio-step-card">
-              <div className="studio-step-header">
-                <Badge tone="neutral" size="sm">
-                  Step {idx + 1}
-                </Badge>
+              <div className="studio-step-header"
+                onDragOver={(e) => { if (e.dataTransfer.types.includes('application/x-studio-step')) e.preventDefault(); }}
+                onDrop={(e) => {
+                  const value = e.dataTransfer.getData('application/x-studio-step');
+                  if (value) { e.preventDefault(); move(Number(value), idx); }
+                }}>
+                <span draggable title="Drag onto another step heading" style={{ cursor: 'grab' }}
+                  onDragStart={(e) => e.dataTransfer.setData('application/x-studio-step', String(idx))}>
+                  <Badge tone="neutral" size="sm">Step {idx + 1}</Badge>
+                </span>
+                <Button size="sm" variant="ghost" disabled={!idx} aria-label={`Move step ${idx + 1} up`}
+                  onClick={() => move(idx, idx - 1)}>Up</Button>
+                <Button size="sm" variant="ghost" disabled={idx === steps.length - 1} aria-label={`Move step ${idx + 1} down`}
+                  onClick={() => move(idx, idx + 1)}>Down</Button>
                 <Button
                   type="button"
                   variant="ghost"
@@ -1268,7 +1284,7 @@ export function ActionParamsEditor({
                 onValueChange={(val) => {
                   if (!val) return;
                   updateSteps(
-                    steps.map((s, i) => (i === idx ? { ...s, type: val, params: {} } : s)),
+                    steps.map((s, i) => (i === idx ? { ...s, type: val, params: val === 'profile' ? { profile_id: profiles[0]?.id } : {} } : s)),
                     true,
                   );
                 }}
@@ -1277,7 +1293,7 @@ export function ActionParamsEditor({
                   <Select.Value>
                     <span className="studio-select-with-icon">
                       <ActionTypeIcon type={step.type} size={14} />
-                      <span>{meta.label}</span>
+                      <span>{meta?.label || step.type}</span>
                     </span>
                   </Select.Value>
                   <Select.Icon />
@@ -1303,33 +1319,43 @@ export function ActionParamsEditor({
                 </Select.Portal>
               </Select.Root>
 
-              <Input
-                value={String(stepParams[fieldKey] || '')}
-                placeholder={`Value for ${fieldKey}`}
-                onChange={(e) => {
-                  const nextParams: Record<string, unknown> = {
-                    ...stepParams,
-                    [fieldKey]: e.target.value,
-                  };
-                  if (step.type === 'python') nextParams.mode = 'inline';
-                  updateSteps(
-                    steps.map((s, i) => (i === idx ? { ...s, params: nextParams } : s)),
-                    false,
-                  );
-                }}
-              />
-
-              {mode === 'sequence' && (
+              {meta && step.type !== 'delay' && (
+                <ActionParamsEditor key={step.type} action={{ type: step.type, params: step.params || {} }}
+                  pages={pages} profiles={profiles} selectedKey={selectedKey}
+                  onChange={(next, immediate) => patch({ params: next.params }, immediate)} />
+              )}
+              <label className="studio-switch-row">
+                <span>Run when</span>
+                <select className="studio-step-condition" value={step.condition || 'always'}
+                  onChange={(e) => patch({ condition: e.target.value })}>
+                  <option value="always">Always</option>
+                  <option value="recording">OBS is recording</option>
+                  <option value="not_recording">OBS is not recording</option>
+                  <option value="streaming">OBS is streaming</option>
+                  <option value="not_streaming">OBS is not streaming</option>
+                </select>
+              </label>
+              {step.condition && step.condition !== 'always' && (
+                <Text size="xs" tone="muted">Skipped when OBS tally is disconnected.</Text>
+              )}
+              {mode === 'sequence' && step.type !== 'delay' && (
+                <label className="studio-switch-row">
+                  <Switch checked={Boolean(step.continue_on_error)}
+                    onCheckedChange={(checked) => patch({ continue_on_error: checked })} />
+                  <span>Continue after an error</span>
+                </label>
+              )}
+              {(mode === 'sequence' || step.type === 'delay') && (
                 <div className="studio-step-delay">
                   <Text size="xs" tone="muted">
-                    Delay after step (ms)
+                    {step.type === 'delay' ? 'Wait (ms)' : 'Delay after step (ms)'}
                   </Text>
                   <NumberField
                     aria-label={`Step ${idx + 1} delay milliseconds`}
                     min={0}
                     max={60000}
                     step={50}
-                    value={step.delay_ms ?? 200}
+                    value={step.delay_ms ?? 0}
                     onValueChange={(val) => {
                       updateSteps(
                         steps.map((s, i) => (i === idx ? { ...s, delay_ms: val ?? 0 } : s)),
@@ -1354,6 +1380,12 @@ export function ActionParamsEditor({
         >
           Add Step
         </Button>
+        {mode === 'sequence' && (
+          <Button size="sm" variant="ghost" onClick={() =>
+            updateSteps([...steps, { type: 'delay', params: {}, delay_ms: 1000 }], true)}>
+            Add Wait
+          </Button>
+        )}
       </div>
     );
   }

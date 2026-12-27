@@ -1193,6 +1193,7 @@ def execute_action(
     toggled: bool = False,
     is_long: bool = False,
     log_fn: Callable[[str, str], None] | None = None,
+    in_sequence: bool = False,
 ) -> str:
     """Execute one action dict and return a short human-readable result summary."""
     atype = (action.get("type") or "none").strip().lower()
@@ -1267,6 +1268,8 @@ def execute_action(
             return f"Launched command: {cmd[:80]}"
         proc = subprocess.run(full_cmd, capture_output=True, text=True, timeout=20, creationflags=_NO_WINDOW)
         out = (proc.stdout or proc.stderr or f"Exit {proc.returncode}").strip()
+        if in_sequence and proc.returncode:
+            raise RuntimeError(f"Shell exited with {proc.returncode}: {out[:200]}")
         return out[:400]
 
     if atype == "hotkey":
@@ -1401,6 +1404,8 @@ def execute_action(
             except json.JSONDecodeError:
                 req_kwargs["content"] = body
         resp = httpx.request(method, url, **req_kwargs)
+        if in_sequence and resp.status_code >= 400:
+            raise RuntimeError(f"HTTP {resp.status_code}")
         snippet = resp.text.strip().replace("\n", " ")[:180]
         return f"HTTP {resp.status_code}: {snippet}"
 
@@ -1419,21 +1424,46 @@ def execute_action(
         if not steps:
             return "Empty multi-action"
         mode = str(params.get("mode") or "sequence").strip().lower()
+        indices = range(len(steps))
         if mode == "cycle":
-            idx = engine.next_cycle_index(slot_key, len(steps))
-            res = execute_action(steps[idx], engine=engine, slot_key=slot_key, toggled=toggled, log_fn=log_fn)
-            return f"Cycle #{idx + 1}/{len(steps)}: {res}"
-        if mode == "random":
-            idx = random.randrange(len(steps))
-            res = execute_action(steps[idx], engine=engine, slot_key=slot_key, toggled=toggled, log_fn=log_fn)
-            return f"Random #{idx + 1}: {res}"
+            indices = [engine.next_cycle_index(slot_key, len(steps))]
+        elif mode == "random":
+            indices = [random.randrange(len(steps))]
         results = []
-        for idx, step in enumerate(steps):
-            res = execute_action(step, engine=engine, slot_key=slot_key, toggled=toggled, log_fn=log_fn)
-            results.append(f"#{idx + 1} {res}")
-            delay_ms = int(step.get("delay_ms") or 0)
-            if delay_ms > 0:
-                time.sleep(delay_ms / 1000.0)
+        for idx in indices:
+            if engine._stop_event.is_set():
+                break
+            step = steps[idx]
+            label = f"{mode.title()} #{idx + 1}/{len(steps)}"
+            condition = step.get("condition", "always")
+            if condition != "always":
+                tally = engine.obs_tally.get_state()
+                allowed = {
+                    "recording": tally["recording"],
+                    "not_recording": not tally["recording"],
+                    "streaming": tally["streaming"],
+                    "not_streaming": not tally["streaming"],
+                }
+                if not tally["connected"] or not allowed.get(condition, False):
+                    results.append(f"{label} skipped (OBS condition)")
+                    continue
+            try:
+                if step.get("type") == "delay":
+                    res = "Wait"
+                else:
+                    res = execute_action(step, engine=engine, slot_key=slot_key, toggled=toggled,
+                                         log_fn=log_fn, in_sequence=True)
+                results.append(f"{label} {res}")
+            except Exception as exc:
+                if mode != "sequence" or not step.get("continue_on_error"):
+                    raise RuntimeError(f"{label} failed: {exc}") from exc
+                if log_fn:
+                    log_fn("error", f"{label} failed: {exc}")
+                results.append(f"{label} failed")
+            if mode == "sequence" or step.get("type") == "delay":
+                delay_ms = int(step.get("delay_ms") or 0)
+                if delay_ms > 0 and engine._stop_event.wait(delay_ms / 1000):
+                    break
         return " | ".join(results)
 
     if atype == "folder":

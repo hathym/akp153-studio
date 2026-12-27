@@ -129,6 +129,7 @@ export function App() {
       if (!clipboardSlot) return;
       pushUndoSnapshot();
       const copy: SlotConfig = JSON.parse(JSON.stringify(clipboardSlot));
+      delete copy.shortcut;
       if (copy.action?.type === 'elgato_plugin') {
         copy.action.params = {
           ...(copy.action.params || {}),
@@ -575,6 +576,7 @@ export function App() {
         </section>
 
         <SlotInspector
+          nativeShortcuts={state.meta?.native_shortcuts}
           selectedKey={selectedKey}
           rawSlot={activeSlots[String(selectedKey)]}
           previewSrc={state.previews[String(selectedKey)] || ''}

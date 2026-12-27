@@ -250,7 +250,15 @@ Combine multiple actions onto a single key with three execution modes:
 | `cycle` | Advances one step per key press, looping back to step #1 after the last step. |
 | `random` | Picks and executes one random step on each press. |
 
-Supported step types: `python`, `shell`, `hotkey`, `text`, `mouse`, `system`, `open_app`, `open_url`, `media`, `audio_device`, `obs`, `http`, `udp`.
+Drag a step heading onto another heading or use **Up** and **Down**. Each step uses the same parameter editor as its standalone action. **Add Wait** inserts a delay in milliseconds. In sequence mode you can also set a delay after any action.
+
+**Run when** checks the live OBS tally before each step. Enable tally in Settings to use these conditions. A disconnected tally skips conditional steps, including negative conditions. Skipped steps have no delay. Cycle and Random choose one step per press, even if its condition skips it.
+
+A sequence stops when an action raises an error, a foreground shell exits unsuccessfully or HTTP returns 400 or above. Enable **Continue after an error** on that step to log the error and proceed. Detached commands only report launch errors.
+
+For example, add **Open App** for OBS, **Wait** for 2,000 ms, **OBS Studio** to select a scene, then **Switch Profile**. Adjust the wait for your OBS startup time. A wait does not check whether OBS is ready.
+
+Step types include Python, shell, hotkeys, text, mouse, system and window controls, apps, websites, media, app volume, audio devices, soundboard, AI prompts, OBS, HTTP, UDP, brightness, page and profile changes, and waits.
 
 ---
 

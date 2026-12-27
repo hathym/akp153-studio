@@ -170,19 +170,27 @@ export const WIDGET_OPTS = [
 ] as const;
 
 export const MULTI_STEP_TYPES = [
-  { id: 'python', label: 'Python', fieldKey: 'code' },
-  { id: 'shell', label: 'Shell', fieldKey: 'command' },
-  { id: 'hotkey', label: 'Hotkey', fieldKey: 'keys' },
-  { id: 'text', label: 'Type Text', fieldKey: 'text' },
-  { id: 'mouse', label: 'Mouse', fieldKey: 'event' },
-  { id: 'system', label: 'Windows Control', fieldKey: 'command' },
-  { id: 'open_app', label: 'Open App', fieldKey: 'target' },
-  { id: 'open_url', label: 'Open URL', fieldKey: 'url' },
-  { id: 'media', label: 'Media', fieldKey: 'command' },
-  { id: 'audio_device', label: 'Audio Switch', fieldKey: 'mode' },
-  { id: 'obs', label: 'OBS Studio', fieldKey: 'command' },
-  { id: 'http', label: 'HTTP', fieldKey: 'url' },
-  { id: 'udp', label: 'UDP', fieldKey: 'payload' },
+  { id: 'python', label: 'Python' },
+  { id: 'shell', label: 'Shell' },
+  { id: 'hotkey', label: 'Hotkey' },
+  { id: 'text', label: 'Type Text' },
+  { id: 'mouse', label: 'Mouse' },
+  { id: 'system', label: 'System Control' },
+  { id: 'open_app', label: 'Open App' },
+  { id: 'open_url', label: 'Open URL' },
+  { id: 'media', label: 'Media' },
+  { id: 'audio_device', label: 'Audio Switch' },
+  { id: 'obs', label: 'OBS Studio' },
+  { id: 'http', label: 'HTTP' },
+  { id: 'udp', label: 'UDP' },
+  { id: 'window', label: 'Window Manager' },
+  { id: 'app_volume', label: 'App Volume' },
+  { id: 'sound', label: 'Soundboard' },
+  { id: 'ai_prompt', label: 'AI Prompt' },
+  { id: 'brightness', label: 'Brightness' },
+  { id: 'page', label: 'Change Page' },
+  { id: 'profile', label: 'Switch Profile' },
+  { id: 'delay', label: 'Wait' },
 ] as const;
 
 export interface ActionPresetCard {
@@ -511,6 +519,7 @@ export function normalizeSlot(raw?: Partial<SlotConfig>): SlotConfig {
       text_align: raw.style?.text_align || 'bottom',
       icon_scale: raw.style?.icon_scale ?? 100,
     },
+    shortcut: raw.shortcut,
     toggle_enabled: Boolean(raw.toggle_enabled),
     style_on: {
       ...base.style_on,

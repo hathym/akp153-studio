@@ -1072,6 +1072,26 @@
     border: 1px solid var(--mx-color-rim);
   }
 
+  .studio-shortcut {
+    padding: 10px;
+    border-radius: 8px;
+    border: 1px solid var(--mx-color-rim);
+    font-size: 13px;
+  }
+
+  .studio-shortcut summary { cursor: pointer; }
+  .studio-shortcut[open] > * { display: block; margin-bottom: 8px; }
+
+  .studio-step-condition {
+    color: inherit;
+    background: transparent;
+    border: 1px solid var(--mx-color-rim);
+    padding: 6px;
+    border-radius: 6px;
+    font: inherit;
+    color-scheme: dark;
+  }
+
   .studio-step-header {
     display: flex;
     align-items: center;

@@ -4,11 +4,29 @@ import json
 import time
 from pathlib import Path
 
+from .shortcuts import bindings
 from .driver import KEY_COUNT
 from .models import create_default_config, ensure_valid_config
 
 
 _KEYS = {str(i) for i in range(KEY_COUNT)}
+
+
+def _check_action(action, key):
+    if (not isinstance(action, dict) or not isinstance(action.get("type"), str)
+            or not isinstance(action.get("params", {}), dict)):
+        raise ValueError(f"Invalid action on key {key}.")
+    if action["type"] == "multi":
+        steps = action.get("params", {}).get("steps", [])
+        if not isinstance(steps, list):
+            raise ValueError("Expected a list of steps.")
+        for step in steps:
+            _check_action(step, key)
+            delay = step.get("delay_ms", 0)
+            if type(delay) is not int or delay < 0:
+                raise ValueError("Step delays must be non-negative milliseconds.")
+            if step.get("condition", "always") not in ("always", "streaming", "recording", "not_streaming", "not_recording"):
+                raise ValueError("Unknown step condition.")
 
 
 def check_slots(slots):
@@ -20,15 +38,13 @@ def check_slots(slots):
         for field in ("action", "action_on", "action_long"):
             if field != "action" and field not in slot:
                 continue
-            action = slot.get(field)
-            if (not isinstance(action, dict) or not isinstance(action.get("type"), str)
-                    or not isinstance(action.get("params", {}), dict)):
-                raise ValueError(f"Invalid {field} on key {key}.")
+            _check_action(slot.get(field), key)
         for field in ("style", "style_on"):
             if not isinstance(slot.get(field, {}), dict):
                 raise ValueError(f"Invalid {field} on key {key}.")
         if "folder_slots" in slot:
             check_slots(slot["folder_slots"])
+    bindings(slots)
 
 
 def _records(items, label):
