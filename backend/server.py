@@ -24,7 +24,8 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from .audio_ctrl import list_audio_sessions, list_playback_devices
 from .driver import KEY_COUNT
-from .engine import StudioEngine
+from . import config_store
+from .engine import StaleSlotError, StudioEngine
 from .llm_ctrl import (
     auto_style_slots,
     generate_profile_from_prompt,
@@ -172,7 +173,18 @@ async def api_put_slot(request: Request) -> JSONResponse:
     if not (0 <= key < KEY_COUNT):
         return JSONResponse({"error": "Invalid slot key"}, status_code=400)
     data = await request.json()
-    engine.update_slot(key, data)
+    target = None
+    if isinstance(data, dict) and "target" in data:
+        target = data["target"]
+        data = data.get("slot")
+        if not isinstance(target, dict) or not isinstance(data, dict):
+            return JSONResponse({"error": "Invalid slot edit"}, status_code=400)
+    try:
+        engine.update_slot(key, data, target=target)
+    except StaleSlotError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=409)
+    except OSError:
+        return JSONResponse({"error": "Cannot save the key. Check disk space and permissions."}, status_code=500)
     return JSONResponse({"ok": True})
 
 
@@ -696,9 +708,20 @@ async def api_export_config(request: Request) -> Response:
     )
 
 
+async def api_backups(request: Request) -> JSONResponse:
+    return JSONResponse({"backups": [p.name for p in config_store.backups(engine.config_path)]})
+
+
 async def api_import_config(request: Request) -> JSONResponse:
-    body = await request.json()
-    engine.import_config(body)
+    try:
+        if "backup" in request.path_params:
+            engine.restore_backup(request.path_params["backup"])
+        else:
+            engine.import_config(await request.json())
+    except (ValueError, RecursionError) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    except OSError:
+        return JSONResponse({"error": "Cannot read or save configuration. Check disk space and permissions."}, status_code=500)
     return JSONResponse({"ok": True})
 
 
@@ -770,6 +793,8 @@ routes = [
     Route("/api/llm/generate-profile", api_llm_generate_profile, methods=["POST"]),
     Route("/api/llm/auto-style-page", api_llm_auto_style, methods=["POST"]),
     Route("/api/config/export", api_export_config, methods=["GET"]),
+    Route("/api/config/backups", api_backups, methods=["GET"]),
+    Route("/api/config/backups/{backup}", api_import_config, methods=["POST"]),
     Route("/api/config/import", api_import_config, methods=["POST"]),
     Route("/api/logs/clear", api_clear_logs, methods=["POST"]),
     Route("/api/plugins", api_list_plugins, methods=["GET"]),

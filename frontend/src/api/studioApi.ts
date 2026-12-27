@@ -36,7 +36,19 @@ export function getCompanionToken(): string {
   }
 }
 
+export type SlotTarget = { profile: string; page: string; folders: number[] };
+
+let flushEdits: (() => Promise<void>) | undefined;
+
+export function registerEditFlush(flush: () => Promise<void>) {
+  flushEdits = flush;
+  return () => { if (flushEdits === flush) flushEdits = undefined; };
+}
+
 async function request<T>(url: string, method = 'GET', body?: unknown): Promise<T> {
+  if (method !== 'GET' && method !== 'PUT' && /^\/api\/(profiles|pages|folder|slots|config|ai)(\/|$)/.test(url)) {
+    await flushEdits?.();
+  }
   const headers: Record<string, string> = {};
   const token = getCompanionToken();
   if (token) {
@@ -58,8 +70,12 @@ async function request<T>(url: string, method = 'GET', body?: unknown): Promise<
 export const studioApi = {
   getState: () => request<StudioState>('/api/state'),
 
-  putSlot: (key: number, slot: SlotConfig) =>
-    request<{ ok: boolean }>(`/api/slots/${key}`, 'PUT', slot),
+  listBackups: () => request<{ backups: string[] }>('/api/config/backups'),
+  restoreBackup: (name: string) =>
+    request<{ ok: boolean }>(`/api/config/backups/${encodeURIComponent(name)}`, 'POST'),
+
+  putSlot: (key: number, slot: SlotConfig, target: SlotTarget) =>
+    request<{ ok: boolean }>(`/api/slots/${key}`, 'PUT', { slot, target }),
 
   deleteSlot: (key: number) =>
     request<{ ok: boolean }>(`/api/slots/${key}`, 'DELETE'),

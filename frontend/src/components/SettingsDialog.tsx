@@ -168,9 +168,28 @@ export function SettingsDialog({
     resolvedTheme,
   } = useTheme();
 
+  const [backups, setBackups] = useState<string[]>([]);
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
 
   const obs = config.obs || { host: '127.0.0.1', port: 4455, password: '', tally_enabled: false };
+  useEffect(() => {
+    if (open && activeTab === 'appearance') {
+      studioApi.listBackups().then((res) => setBackups(res.backups))
+        .catch((err) => onNotify?.(err.message, 'danger'));
+    }
+  }, [open, activeTab]);
+
+  const restore = async (name: string) => {
+    if (!window.confirm('Replace all profiles and settings with this local backup? Studio will back up the current configuration first.')) return;
+    try {
+      await studioApi.restoreBackup(name);
+      onOpenChange(false);
+      onNotify?.('Restored local backup', 'accent');
+    } catch (err) {
+      onNotify?.(err instanceof Error ? err.message : 'Restore failed', 'danger');
+    }
+  };
+
   const [obsHost, setObsHost] = useState(obs.host);
   const [obsPort, setObsPort] = useState(obs.port);
   const [obsPass, setObsPass] = useState(obs.password);
@@ -1025,6 +1044,12 @@ export function SettingsDialog({
                   <Text size="xs" weight="semibold" tone="muted">
                     CONFIGURATION BACKUP (JSON)
                   </Text>
+                  <Text size="xs" tone="muted">JSON exports omit the pairing token, OBS password and AI key. Local backups include them.</Text>
+                  {backups.map((name) => (
+                    <Button key={name} size="sm" variant="neutral" onClick={() => void restore(name)}>
+                      Restore {new Date(Number(name.slice(7, -5)) / 1e6).toLocaleString()}
+                    </Button>
+                  ))}
                   <div className="studio-backup-actions">
                     <Button
                       variant="neutral"

@@ -306,6 +306,8 @@ export interface StudioState {
   active_profile_id: string;
   active_page_index: number;
   active_page_id: string;
+  folder_path: number[];
+  recovery_notice?: string;
   active_slots?: Record<string, SlotConfig>;
   folder_breadcrumbs?: FolderBreadcrumb[];
   previews: Record<string, string>;

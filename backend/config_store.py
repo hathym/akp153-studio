@@ -1,0 +1,104 @@
+"""Validate deck documents before replacement and retain local recovery copies."""
+
+import json
+import time
+from pathlib import Path
+
+from .driver import KEY_COUNT
+from .models import create_default_config, ensure_valid_config
+
+
+def _check_slots(slots):
+    if not isinstance(slots, dict):
+        raise ValueError("Expected a mapping of key numbers to slots.")
+    for key, slot in slots.items():
+        if key not in {str(i) for i in range(KEY_COUNT)} or not isinstance(slot, dict):
+            raise ValueError(f"Invalid slot {key}.")
+        for field in ("action", "action_on", "action_long"):
+            if field != "action" and field not in slot:
+                continue
+            action = slot.get(field)
+            if (not isinstance(action, dict) or not isinstance(action.get("type"), str)
+                    or not isinstance(action.get("params", {}), dict)):
+                raise ValueError(f"Invalid {field} on key {key}.")
+        for field in ("style", "style_on"):
+            if not isinstance(slot.get(field, {}), dict):
+                raise ValueError(f"Invalid {field} on key {key}.")
+        if "folder_slots" in slot:
+            _check_slots(slot["folder_slots"])
+
+
+def _records(items, label):
+    if not isinstance(items, list) or not items:
+        raise ValueError(f"Configuration needs at least one {label}.")
+    seen = set()
+    for item in items:
+        if not isinstance(item, dict):
+            raise ValueError(f"Invalid {label}.")
+        if "id" in item:
+            uid = item["id"]
+            if not isinstance(uid, str) or not uid.strip() or uid in seen:
+                raise ValueError(f"Invalid or duplicate {label} ID.")
+            seen.add(uid)
+        yield item
+
+
+def validated_config(raw):
+    if not isinstance(raw, dict):
+        raise ValueError("Expected a Studio configuration object.")
+    for profile in _records(raw.get("profiles"), "profile"):
+        for page in _records(profile.get("pages"), "page"):
+            _check_slots(page.get("slots", {}))
+    for field in ("obs", "llm"):
+        if not isinstance(raw.get(field, {}), dict):
+            raise ValueError(f"Invalid {field} settings.")
+    for field, limit in (("brightness", 100), ("sleep_timeout_min", None)):
+        value = raw.get(field, 0)
+        if type(value) is not int or value < 0 or (limit is not None and value > limit):
+            raise ValueError(f"Invalid {field}.")
+    return ensure_valid_config(raw)
+
+
+def backups(path: Path):
+    return sorted((path.parent / "backups").glob("config-*.json"), reverse=True)
+
+
+def _write(path, data):
+    tmp = path.with_suffix(".tmp")
+    tmp.write_bytes(data)
+    tmp.replace(path)
+
+
+def save(path: Path, cfg):
+    data = json.dumps(cfg, indent=2, allow_nan=False).encode()
+    if path.exists():
+        previous = path.read_bytes()
+        if previous == data:
+            return
+        directory = path.parent / "backups"
+        directory.mkdir(mode=0o700, exist_ok=True)
+        _write(directory / f"config-{time.time_ns()}.json", previous)
+        for old in backups(path)[5:]:
+            old.unlink(missing_ok=True)
+    _write(path, data)
+
+
+def load(path: Path):
+    notice = ""
+    if path.exists():
+        try:
+            return validated_config(json.loads(path.read_text(encoding="utf-8"))), notice
+        except (ValueError, RecursionError):
+            damaged = path.with_name(f"config-invalid-{time.time_ns()}.json")
+            path.replace(damaged)
+            notice = f"Saved unreadable configuration as {damaged.name}. "
+    for backup in backups(path):
+        try:
+            cfg = validated_config(json.loads(backup.read_text(encoding="utf-8")))
+        except (OSError, ValueError, RecursionError):
+            continue
+        save(path, cfg)
+        return cfg, notice + "Restored a local backup. Review backups in Settings."
+    cfg = create_default_config()
+    save(path, cfg)
+    return cfg, notice + "No valid backup found. Loaded defaults." if notice else ""

@@ -14,11 +14,12 @@ from typing import Any, Optional
 
 import psutil
 
+from . import config_store
 from .actions import execute_action, get_foreground_process_name, send_hotkey_down, send_hotkey_up
 from .audio_ctrl import get_master_audio_peak
 from .driver import AKP153Device, KEY_COUNT, SIDE_SLOTS, find_devices
 from .icon_packs import IconPackManager
-from .models import create_default_config, ensure_valid_config, make_slot, new_id, redact_config_secrets
+from .models import make_slot, new_id, redact_config_secrets
 from .obs_ctrl import ObsTallyMonitor
 from .plugins import PluginManager
 from .renderer import (
@@ -31,6 +32,10 @@ from .renderer import (
 from .templates import build_template_profile
 from .tray import get_start_with_windows, set_start_with_windows
 from .widgets import WidgetManager
+
+
+class StaleSlotError(ValueError):
+    """The editor has moved away from its original slot."""
 
 
 class StudioEngine:
@@ -84,20 +89,21 @@ class StudioEngine:
 
     # --- Persistence ---
     def _load_config(self) -> dict[str, Any]:
-        if self.config_path.is_file():
-            try:
-                raw = json.loads(self.config_path.read_text(encoding="utf-8"))
-                return ensure_valid_config(raw)
-            except Exception:
-                pass
-        cfg = create_default_config()
-        self._save_config_unlocked(cfg)
+        cfg, self.recovery_notice = config_store.load(self.config_path)
         return cfg
 
     def _save_config_unlocked(self, cfg: dict[str, Any]) -> None:
-        tmp = self.config_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
-        tmp.replace(self.config_path)
+        config_store.save(self.config_path, cfg)
+
+    def restore_backup(self, name: str) -> None:
+        with self._lock:
+            for path in config_store.backups(self.config_path):
+                if path.name == name:
+                    raw = json.loads(path.read_text(encoding="utf-8"))
+                    break
+            else:
+                raise ValueError("Backup no longer available. Refresh the list.")
+        self.import_config(raw)
 
     def save_config(self) -> None:
         with self._lock:
@@ -304,6 +310,8 @@ class StudioEngine:
                 "active_profile_id": prof["id"],
                 "active_page_index": page_idx,
                 "active_page_id": page["id"],
+                "folder_path": list(self.folder_stack),
+                "recovery_notice": self.recovery_notice,
                 "active_slots": copy.deepcopy(active_slots),
                 "folder_breadcrumbs": self.get_folder_breadcrumbs(),
                 "previews": dict(self._previews),
@@ -623,9 +631,16 @@ class StudioEngine:
         return idx
 
     # --- CRUD Operations ---
-    def update_slot(self, slot_key: int, slot_data: Optional[dict[str, Any]]) -> None:
+    def update_slot(self, slot_key: int, slot_data: Optional[dict[str, Any]], *, target=None) -> None:
         with self._lock:
             slots = self.get_active_slots_dict()
+            if target is not None and target != {
+                "profile": self.get_active_profile()["id"],
+                "page": self.get_active_page()["id"],
+                "folders": self.folder_stack,
+            }:
+                raise StaleSlotError("Deck changed. Return to the original page or folder to retry.")
+            original = slots.get(str(slot_key))
             if slot_data is None:
                 slots.pop(str(slot_key), None)
             else:
@@ -648,7 +663,14 @@ class StudioEngine:
                         self.slot_uid(slot_key),
                         int((act.get("params") or {}).get("duration_sec") or 300),
                     )
-            self._save_config_unlocked(self.config)
+            try:
+                self._save_config_unlocked(self.config)
+            except (OSError, ValueError):
+                if original is None:
+                    slots.pop(str(slot_key), None)
+                else:
+                    slots[str(slot_key)] = original
+                raise
         self.plugins.sync_visible_slots(self.get_active_slots_dict())
         if slot_data is not None:
             self.plugins.notify_title_changed(slot_key, slot_data)
@@ -865,10 +887,11 @@ class StudioEngine:
 
     def import_config(self, raw: dict[str, Any]) -> None:
         with self._lock:
-            self.config = ensure_valid_config(raw)
+            candidate = config_store.validated_config(raw)
+            self._save_config_unlocked(candidate)
+            self.config = candidate
             self.page_indices.clear()
             self.folder_stack.clear()
-            self._save_config_unlocked(self.config)
         self.set_brightness(self.config.get("brightness", 80))
         self.plugins.sync_visible_slots(self.get_active_slots_dict())
         self.render_all(force_hw=True)

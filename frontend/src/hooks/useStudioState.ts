@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { getCompanionToken, studioApi } from '../api/studioApi';
+import { SlotSaves, type Failure } from './slotSaves';
+import { getCompanionToken, registerEditFlush, studioApi } from '../api/studioApi';
 import type {
   DeckPage,
   DeckProfile,
@@ -20,13 +21,24 @@ export function useStudioState(onRemoteToast?: (title: string, tone?: string) =>
   const [wsStatus, setWsStatus] = useState<WsStatus>('reconnecting');
   const [selectedKey, setSelectedKey] = useState<number>(0);
 
-  const saveTimerRef = useRef<number | null>(null);
+  const [failure, setFailure] = useState<Failure>();
+  const [saves] = useState(() => new SlotSaves(
+    ({ key, slot, target }) => studioApi.putSlot(key, slot, target), setFailure,
+  ));
   const brightnessTimerRef = useRef<number | null>(null);
-  const pendingSlotSaveRef = useRef<{ key: number; slot: SlotConfig } | null>(null);
+
   const toastCbRef = useRef(onRemoteToast);
   toastCbRef.current = onRemoteToast;
 
   useEffect(() => {
+    const unregister = registerEditFlush(() => saves.flush());
+    const warn = (event: BeforeUnloadEvent) => {
+      if (!saves.dirty) return;
+      void saves.flush().catch(() => {});
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener('beforeunload', warn);
     let ws: WebSocket | null = null;
     let reconnectTimer: number | null = null;
     let disposed = false;
@@ -108,11 +120,12 @@ export function useStudioState(onRemoteToast?: (title: string, tone?: string) =>
     return () => {
       disposed = true;
       if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
-      if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
+      unregister();
+      window.removeEventListener('beforeunload', warn);
       if (brightnessTimerRef.current !== null) window.clearTimeout(brightnessTimerRef.current);
       ws?.close();
     };
-  }, []);
+  }, [saves]);
 
   const activeProfile: DeckProfile | null = useMemo(() => {
     if (!state) return null;
@@ -133,31 +146,23 @@ export function useStudioState(onRemoteToast?: (title: string, tone?: string) =>
     return state.active_slots ?? activePage?.slots ?? {};
   }, [state, activePage]);
 
-  const flushPendingSave = useCallback(() => {
-    if (saveTimerRef.current !== null) {
-      window.clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = null;
-    }
-    const pending = pendingSlotSaveRef.current;
-    if (pending) {
-      pendingSlotSaveRef.current = null;
-      void studioApi.putSlot(pending.key, pending.slot);
-    }
-  }, []);
-
-  const selectKey = useCallback(
-    (key: number) => {
-      flushPendingSave();
-      setSelectedKey(key);
-    },
-    [flushPendingSave],
-  );
+  const selectKey = useCallback((key: number) => {
+    void saves.flush().catch(() => {});
+    setSelectedKey(key);
+  }, [saves]);
 
   const updateSlot = useCallback(
     (key: number, nextSlot: SlotConfig, immediate = false) => {
+      if (!state) return Promise.reject(new Error('Studio is still connecting'));
+      const target = {
+        profile: state.active_profile_id,
+        page: state.active_page_id,
+        folders: state.folder_path,
+      };
       // Optimistically update active_slots so inputs never lag while typing (works inside folders too!)
       setState((prev) => {
-        if (!prev) return prev;
+        if (!prev || prev.active_profile_id !== target.profile || prev.active_page_id !== target.page
+            || String(prev.folder_path) !== String(target.folders)) return prev;
         const nextActive = {
           ...(prev.active_slots ?? {}),
           [String(key)]: nextSlot,
@@ -182,28 +187,9 @@ export function useStudioState(onRemoteToast?: (title: string, tone?: string) =>
       });
 
       const snapshot: SlotConfig = JSON.parse(JSON.stringify(nextSlot));
-      pendingSlotSaveRef.current = { key, slot: snapshot };
-      if (saveTimerRef.current !== null) {
-        window.clearTimeout(saveTimerRef.current);
-        saveTimerRef.current = null;
-      }
-
-      if (immediate) {
-        pendingSlotSaveRef.current = null;
-        return studioApi.putSlot(key, snapshot);
-      }
-
-      saveTimerRef.current = window.setTimeout(() => {
-        saveTimerRef.current = null;
-        const pending = pendingSlotSaveRef.current;
-        pendingSlotSaveRef.current = null;
-        if (pending) {
-          void studioApi.putSlot(pending.key, pending.slot);
-        }
-      }, 180);
-      return Promise.resolve({ ok: true });
+      return saves.schedule({ key, slot: snapshot, target }, immediate).then(() => ({ ok: true }));
     },
-    [],
+    [saves, state],
   );
 
   const setBrightnessOptimistic = useCallback((value: number) => {
@@ -222,13 +208,15 @@ export function useStudioState(onRemoteToast?: (title: string, tone?: string) =>
     }
     brightnessTimerRef.current = window.setTimeout(() => {
       brightnessTimerRef.current = null;
-      void studioApi.setBrightness(clamped);
+      void studioApi.setBrightness(clamped).catch((e) => toastCbRef.current?.(e.message, 'danger'));
     }, 60);
   }, []);
 
   return {
     state,
     wsStatus,
+    failure,
+    saves,
     activeProfile,
     activePage,
     activeSlots,

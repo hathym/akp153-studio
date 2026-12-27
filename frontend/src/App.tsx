@@ -45,6 +45,8 @@ export function App() {
   const {
     state,
     wsStatus,
+    failure,
+    saves,
     activeProfile,
     activePage,
     activeSlots,
@@ -56,6 +58,7 @@ export function App() {
     notify(title, tone === 'danger' ? 'danger' : 'accent');
   });
 
+  const [noticeDismissed, setNoticeDismissed] = useState(false);
   const [profilesOpen, setProfilesOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('general');
@@ -448,6 +451,24 @@ export function App() {
 
   return (
     <div className="studio-shell">
+      {(failure || (state.recovery_notice && !noticeDismissed)) && (
+        <div role="alert" style={{ position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)',
+          zIndex: 1000, background: '#29222a', color: '#fff', padding: 14, borderRadius: 10,
+          display: 'flex', alignItems: 'center', gap: 12, boxShadow: '0 4px 24px #0008' }}>
+          {failure ? <>
+            Key {failure.edit.key + 1} was not saved. {failure.message}
+            <button onClick={() => saves.retry(failure.edit)}>Retry</button>
+            <button onClick={() => {
+              saves.discard(failure.edit);
+              if (!saves.dirty) window.location.reload();
+            }}>Discard</button>
+          </> : <>
+            {state.recovery_notice}
+            <button onClick={() => { setSettingsTab('appearance'); setSettingsOpen(true); setNoticeDismissed(true); }}>Backups</button>
+            <button onClick={() => setNoticeDismissed(true)}>Dismiss</button>
+          </>}
+        </div>
+      )}
       <StudioHeader
         device={state.device}
         wsStatus={wsStatus}
