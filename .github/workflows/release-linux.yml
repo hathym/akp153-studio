@@ -1,0 +1,89 @@
+name: Build & Publish Linux Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (e.g. 1.6.0)"
+        required: true
+        type: string
+      ref:
+        description: "Git tag or branch to build (defaults to v<version>)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    name: Linux x64 (tar.gz + AppImage)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resolve checkout ref
+        id: meta
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_REF: ${{ inputs.ref }}
+        run: |
+          VER="${INPUT_VERSION#v}"
+          REF="${INPUT_REF:-v${VER}}"
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          echo "ref=${REF}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.meta.outputs.ref }}
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install Linux build toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential patchelf ccache
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: nuitka-ccache-linux-${{ runner.arch }}-${{ hashFiles('requirements.txt') }}
+          restore-keys: |
+            nuitka-ccache-linux-${{ runner.arch }}-
+
+      - name: Install Python dependencies & Nuitka
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt nuitka ordered-set zstandard
+
+      - name: Run unit & security tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Build Linux x64 tarball (--onefile)
+        run: |
+          python release.py --version "${{ steps.meta.outputs.version }}" --build-only --skip-frontend --skip-tests
+
+      - name: Build Linux x86_64 AppImage (--standalone)
+        run: |
+          python release.py --version "${{ steps.meta.outputs.version }}" --build-only --skip-frontend --skip-tests --linux-appimage
+
+      - name: List built Linux release artifacts
+        run: ls -lh "dist/release/v${{ steps.meta.outputs.version }}/"
+
+      - name: Upload Linux artifacts & merge SHA256SUMS.txt into GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER="${{ steps.meta.outputs.version }}"
+          python release.py \
+            --version "$VER" \
+            --publish-only \
+            --extra-asset "dist/release/v${VER}/AKP153Studio-v${VER}-linux-x64.tar.gz" \
+            --extra-asset "dist/release/v${VER}/AKP153Studio-v${VER}-linux-x86_64.AppImage"
