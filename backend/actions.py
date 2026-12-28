@@ -1278,6 +1278,10 @@ def execute_action(
             "clipboard_get": clipboard_get,
             "clipboard_set": clipboard_set,
             "toast": engine.push_toast,
+            "notify_deck": lambda title, choices=None, *, priority=1, ttl=60, progress=None, uid=None: engine.live.post(
+                title, choices, source="python", priority=priority, ttl=ttl, progress=progress, uid=uid
+            ),
+            "notification_result": lambda uid: engine.live.result(uid, source="python"),
             "ask_ai": lambda prompt, system="", model="": ask_ai_simple(
                 engine.config.get("llm") or {}, prompt, system=system, model=model
             ),

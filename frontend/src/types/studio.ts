@@ -384,6 +384,7 @@ export interface StudioState {
   recovery_notice?: string;
   active_slots?: Record<string, SlotConfig>;
   folder_breadcrumbs?: FolderBreadcrumb[];
+  live_display?: string | null;
   previews: Record<string, string>;
   toggles: Record<string, boolean>;
   pressed: number[];

@@ -125,8 +125,28 @@ Every inline `python` action automatically receives these built-in globals — n
 | `exit_folder` | `exit_folder()` | Exit the current Sub-Folder. |
 | `clipboard_get` | `clipboard_get() -> str` | Read current Unicode text from the Windows clipboard. |
 | `clipboard_set` | `clipboard_set(text)` | Write Unicode text to the Windows clipboard. |
+| `notify_deck` | `notify_deck(title, choices=None, priority=1, ttl=60, progress=None, uid=None)` | Queue a temporary display and return its ID. Pass optional arguments after choices by keyword. |
+| `notification_result` | `notification_result(uid)` | Read a Python notification's status and answer. Unknown or cleared IDs raise ValueError. |
 | `toast` | `toast(message, tone="accent")` | Show a notification toast in the Studio UI (`"accent"` or `"danger"`). |
+| `notify_deck` | `notify_deck(title, choices=None, *, priority=1, ttl=60, progress=None, uid=None)` | Display a temporary notification, progress bar, or choice prompt across the deck and return its ID. |
+| `notification_result` | `notification_result(uid) -> dict` | Return the current status or recorded answer for a `notify_deck` ID. |
 | `ask_ai` | `ask_ai(prompt, system="", model="") -> str` | Call your configured OpenAI-compatible LLM and return its text response. |
+
+### Ask a question on the deck
+
+```python
+import time
+
+uid = notify_deck("Which tests should I run?", ["Fast", "Full"], ttl=15)
+while (reply := notification_result(uid))["status"] == "pending":
+    time.sleep(0.25)
+if reply["status"] == "answered":
+    toast("Selected " + reply["answer"])
+else:
+    toast("No test suite selected")
+```
+
+This example waits inside the Python action. For an external build process, use the [local webhook](live-deck.md#local-webhook). For a coding agent, [enable MCP](live-deck.md#mcp-agent). Only [Canvas generation](live-deck.md#canvas) needs an AI provider configured in Studio for these Live Deck features.
 
 ### Practical Python Recipes
 

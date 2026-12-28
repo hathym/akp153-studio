@@ -6,7 +6,25 @@ Turn an **Ajazz AKP153, AKP153E, AKP153R or Mirabox HSV293** into a control pane
 
 ![Studio workspace showing the deck, key editor and live widgets](docs/screenshots/studio-main.png)
 
-## What's new in the 1.7.0 source build
+## Live Deck in the 1.8.0 source build
+
+A build finishes while you're working. Your shortcuts briefly turn into a question on the deck. Press **Review** or **Later** to send your answer back to the integration. The previous layout returns automatically.
+
+**Try it without hardware.** [Run Studio from source](#quick-start), open the bell beside **Find keys** and select **Try a notification**. Answer on the virtual deck or in **Inbox**.
+
+| What you want to do | Where to start |
+| --- | --- |
+| Let a coding agent show progress and ask which tests to run | [Connect a local MCP client](docs/live-deck.md#mcp-agent) |
+| Send a build alert and read the reply | [Local webhook](docs/live-deck.md#local-webhook) or [Python action](docs/live-deck.md#studio-python-action) |
+| Put a clock, timer and counter across the keys | [Design a Canvas](docs/live-deck.md#canvas) manually or with your AI provider |
+| Keep a shortcut visible with a timer or gauge on top | [Layer widgets on a button](docs/widgets-reference.md#button-widgets) |
+
+MCP and webhook access are off by default. Each uses a separate session token. Agent questions require a second opt-in. The [latest published downloads](https://github.com/hathym/akp153-studio/releases/latest) may trail the source build.
+
+<details>
+<summary>Earlier releases</summary>
+
+## What's new in 1.7.0
 
 Open **Widgets** on any key to [layer live data over an action](docs/widgets-reference.md#button-widgets). Put a recording timer on an OBS button, a volume ring around a speaker icon, or a CPU graph behind a shortcut. Combine up to eight layers, set warning colors and preview the result on the deck.
 
@@ -33,6 +51,8 @@ Try **Score counter** in the Action Library. Tap the key to add one, hold it to 
 
 [Build your first workflow](docs/workflows.md) or [start with a community profile](docs/community-gallery.md). [Read the 1.4.0 release notes](https://github.com/hathym/akp153-studio/releases/tag/v1.4.0).
 
+</details>
+
 ## Documentation
 
 Browse the complete, illustrated documentation suite in [`docs/`](docs/README.md):
@@ -41,6 +61,7 @@ Browse the complete, illustrated documentation suite in [`docs/`](docs/README.md
 | :--- | :--- |
 | **[Documentation Home](docs/README.md)** | Full feature matrix, visual tour, and architecture overview |
 | **[Getting Started & Hardware Setup](docs/getting-started.md)** | Install, supported VID/PID decks, CLI flags, system tray & auto-start |
+| **[Live Deck](docs/live-deck.md)** | Answer notifications, build an animated dashboard and connect Python, local webhooks or MCP clients. |
 | **[Studio Workspace, Tile Designer & Profiles](docs/workspace-and-deck.md)** | Deck layout, Action Library, Tile Designer, `.sdIconPack`, GIFs, 2-State & Long-Press, Profiles, Templates, Sub-Folders, Wallpapers & Shortcuts |
 | **[Variables, conditions and schedules](docs/workflows.md)** | Build a counter, choose between two actions and schedule profile changes |
 | **[Community gallery](docs/community-gallery.md)** | Preview a layout, import an inactive copy or contribute a profile |
@@ -239,8 +260,8 @@ python build_exe.py --skip-frontend  # Skip npm build if static/ is already up t
 To package and publish platform binaries (with unified `SHA256SUMS.txt`) to GitHub Releases via the `gh` CLI:
 
 ```powershell
-python release.py --version 1.7.0                   # Windows .exe / macOS .dmg / Linux .tar.gz
-python3 release.py --version 1.7.0 --linux-appimage # Linux self-contained .AppImage
+python release.py --version 1.8.0                   # Windows .exe / macOS .dmg / Linux .tar.gz
+python3 release.py --version 1.8.0 --linux-appimage # Linux self-contained .AppImage
 ```
 
 ### Landing Page ([akp153.stream](https://akp153.stream))

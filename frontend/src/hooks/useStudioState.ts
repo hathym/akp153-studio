@@ -12,7 +12,7 @@ import type {
 } from '../types/studio';
 
 interface WsMessage {
-  type: 'init' | 'state' | 'previews' | 'device' | 'key_event' | 'log' | 'obs_tally' | 'plugins' | 'toast';
+  type: 'init' | 'live_display' | 'state' | 'previews' | 'device' | 'key_event' | 'log' | 'obs_tally' | 'plugins' | 'toast';
   payload: unknown;
 }
 
@@ -95,6 +95,8 @@ export function useStudioState(onRemoteToast?: (title: string, tone?: string) =>
             }
             return merged;
           });
+        } else if (msg.type === 'live_display') {
+          setState(prev => prev ? { ...prev, live_display: msg.payload as string | null } : prev);
         } else if (msg.type === 'previews') {
           const map = msg.payload as Record<string, string>;
           setState((prev) =>

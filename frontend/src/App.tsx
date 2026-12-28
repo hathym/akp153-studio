@@ -13,6 +13,7 @@ import { SlotInspector } from './components/SlotInspector';
 import { CodeEditContext } from './components/PythonCodeEditor';
 import { ResizableInspector } from './components/ResizableInspector';
 import { BulkEdit } from './components/BulkEdit';
+import { LiveDeck, pressLiveKey } from './components/LiveDeck';
 import { KeyFinder } from './components/KeyFinder';
 import { StudioCommandPalette } from './components/StudioCommandPalette';
 import { SupportCenter, type SupportView } from './components/SupportCenter';
@@ -79,6 +80,7 @@ export function App() {
     }
   }, [bulkTarget, state, notify]);
 
+  const [liveOpen, setLiveOpen] = useState(false);
   const [finderOpen, setFinderOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
@@ -224,7 +226,7 @@ export function App() {
         return;
       }
 
-      if (supportView || companionMode || profilesOpen || settingsOpen || commandOpen || aiStudioOpen || isTypingTarget(e.target)) {
+      if (liveOpen || supportView || companionMode || profilesOpen || settingsOpen || commandOpen || aiStudioOpen || isTypingTarget(e.target)) {
         return;
       }
 
@@ -295,6 +297,7 @@ export function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    liveOpen,
     companionMode,
     supportView,
     profilesOpen,
@@ -564,6 +567,7 @@ export function App() {
           setSettingsTab('general');
           setSettingsOpen(true);
         }}
+        onLiveDeck={state.meta?.local_admin ? () => setLiveOpen(true) : undefined}
         onFindKeys={() => setFinderOpen(true)}
         onOpenCommand={() => setCommandOpen(true)}
         canUndo={undoStack.length > 0}
@@ -611,7 +615,20 @@ export function App() {
             }}
           />
 
-          <HardwareDeck
+          {state.live_display ? <div className="live-stage">
+            <button type="button" onClick={() => setLiveOpen(true)}>Live Deck · Open inbox</button>
+            <div className="live-grid">{Array.from({ length: 18 }, (_, key) =>
+              key >= 12 && key <= 16 ? (
+                <button key={key} type="button" aria-label={'Live key ' + (key + 1)}
+                  onClick={() => pressLiveKey(state.live_display!, key).catch(e => notify(e.message, 'danger'))}>
+                  <img alt="" src={state.previews[String(key)] || undefined} />
+                </button>
+              ) : (
+                <div key={key} className="live-tile">
+                  <img alt="" src={state.previews[String(key)] || undefined} />
+                </div>
+              ))}</div>
+          </div> : <HardwareDeck
             profile={activeProfile}
             page={activePage}
             activeSlots={activeSlots}
@@ -638,7 +655,7 @@ export function App() {
             hasClipboard={clipboardSlot !== null}
             onCopySlot={handleCopySlot}
             onPasteSlot={(k) => void handlePasteSlot(k)}
-          />
+          />}
 
           <ActivityConsole
             logs={state.logs}
@@ -787,6 +804,7 @@ export function App() {
           await creatorChange(() => studioApi.bulkEdit(bulkTarget, keys, style, source));
           notify(`Updated ${keys.length} keys`);
         }} />}
+      {liveOpen && <LiveDeck close={() => setLiveOpen(false)} />}
       {finderOpen && <KeyFinder profiles={state.config.profiles} active={activeProfile.id}
         actions={state.meta?.action_types || []} locate={locateKey} close={() => setFinderOpen(false)} />}
       <StudioCommandPalette

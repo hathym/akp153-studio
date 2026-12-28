@@ -661,7 +661,15 @@ def _gh_download_existing_checksums(gh: str, tag: str, repo: str = "") -> str:
 
 def default_release_notes(version: str) -> str:
     changes = ""
-    if version == "1.7.3":
+    if version == "1.8.0":
+        changes = """### Live Deck
+
+- Queue actionable notifications from Python or local webhooks.
+- Connect MCP agents for progress displays and interactive questions.
+- Run a multi-key Deck Canvas with animated backgrounds and AI-generated dashboards.
+
+"""
+    elif version == "1.7.3":
         changes = """### Security hardening & plugin safety
 
 - **Local API & CSRF protection:** Block DNS rebinding (`Host` validation), enforce same-origin `Origin`/`Sec-Fetch-Site` checks on state-changing endpoints, fail closed on localhost detection, and validate OBS host/port inputs.

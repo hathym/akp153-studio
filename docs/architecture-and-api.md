@@ -125,6 +125,26 @@ Base URL: `http://127.0.0.1:8765` (localhost-only unless explicitly listed in th
 | `POST` | `/api/brightness` | Set hardware brightness (`{"value": 80}`). |
 | `POST` | `/api/sleep` | Toggle or set sleep state (`{"sleep": true \| false}` or empty body to toggle). |
 
+### Live Deck (1.8.0, localhost only)
+
+| Method | Route | Request and response |
+| --- | --- | --- |
+| GET | `/api/live` | Read the queue, recent history, enabled integrations and MCP question setting. Tokens are omitted. |
+| POST | `/api/live` | Studio controls. Send JSON with an `op` from the table below. |
+| POST | `/api/live/webhook` | Use the webhook bearer token. Post a message or poll with its ID. [Example](live-deck.md#local-webhook) |
+| POST | `/api/live/mcp` | Use the MCP bearer token. Stateless JSON-RPC over HTTP with JSON responses. [Tool arguments](live-deck.md#mcp-agent) |
+
+| Studio operation | Additional JSON fields |
+| --- | --- |
+| `demo` / `clear` | None. Try a sample alert or clear completed history. |
+| `press` | Active display `id` and zero-based `key`. Choices occupy 12–15 and 16 dismisses. Stale IDs are rejected. |
+| `canvas` | `spec` with title, hex color and three panel names. [Available panels](live-deck.md#canvas) |
+| `generate` | `prompt` for the configured AI provider. Returns a proposed Canvas specification for review. |
+| `access` | `source` (mcp or webhook) and boolean `enable`. Enabling issues a new token and invalidates the previous one. |
+| `prompts` | Boolean `enable`. Requires MCP access. Disabling closes outstanding MCP questions. |
+
+Request bodies are limited to 16 KiB. See [delivery limits and priority](live-deck.md#delivery-and-limits).
+
 ### Workflow state (localhost only)
 
 | Method | Endpoint | Request |
@@ -227,6 +247,7 @@ Connect to `ws://127.0.0.1:8765/ws` (or `ws://<lan-ip>:8765/ws?token=<companion_
 | :--- | :--- |
 | `init` | Initial full state snapshot (identical to `GET /api/state`). |
 | `state` | Updated full state after profile, page, folder, slot, or settings changes. |
+| `live_display` | Local clients receive the active temporary display ID or `null` on exit. The same field is present in local state. |
 | `previews` | Map of changed slot indices (`"0".."17"`) to PNG data URLs (`data:image/png;base64,...`). |
 | `device` | Hardware connection, sleep, brightness, and available devices status. |
 | `key_event` | Real-time physical press/release event (`{"key": 4, "pressed": true}`). |

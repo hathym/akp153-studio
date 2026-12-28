@@ -80,7 +80,47 @@ function tick() {
   $('.lcd em').textContent = active.has('Go live') ? 'LIVE' : start ? 'REC' : 'STANDBY';
 }
 
+// The simulator never contacts Studio or executes test commands.
+let demoTimer;
+function promptTests() {
+  clearInterval(demoTimer);
+  const keys = $('.keys');
+  const focusInside = keys.contains(document.activeElement);
+  keys.classList.add('prompt');
+  const labels = ['MCP','Which','tests','should','I run?', '', '', '', '', '', 'Fast','Full','','','Dismiss'];
+  keys.replaceChildren(...labels.map((label, index) => {
+    const tile = document.createElement(index < 10 || !label ? 'span' : 'button');
+    tile.textContent = label;
+    if (index >= 10 && label) tile.onclick = () => answer(label);
+    return tile;
+  }));
+  $('output').textContent = 'Demo · Choose Fast or Full to run simulated tests.';
+  if (focusInside) $('.keys button').focus({preventScroll:true});
+}
+
+function answer(choice) {
+  const keys = $('.keys');
+  function restore(message) {
+    const focusInside = keys.contains(document.activeElement);
+    selectProfile($('.profiles [aria-pressed=true]'));
+    $('output').textContent = 'Demo · ' + message;
+    if (focusInside) $('.keys [data-name="Tests"]').focus({preventScroll:true});
+  }
+  if (choice === 'Dismiss') return restore('Dismissed. No tests ran.');
+  const total = choice === 'Fast' ? 12 : 121;
+  let step = 0;
+  keys.querySelectorAll('button').forEach(button => { button.disabled = true; });
+  [...keys.children].forEach((tile, i) => { tile.textContent = ['MCP',choice,'tests','','0%'][i] || ''; });
+  $('output').textContent = 'Demo · Running ' + total + ' simulated tests…';
+  demoTimer = setInterval(() => {
+    if (++step > 10) return restore(total + ' tests passed. Dev keys restored.');
+    keys.children[4].textContent = step * 10 + '%';
+    keys.children[4 + step].classList.add('done');
+  }, choice === 'Fast' ? 150 : 300);
+}
+
 function press(name, held = false) {
+  if (name === 'Tests') return promptTests();
   let message = name + ' triggered';
   if (name === 'Score') {
     score = held ? 0 : score + 1;
@@ -119,6 +159,9 @@ function updateKeys() {
 }
 
 function selectProfile(tab) {
+  clearInterval(demoTimer);
+  $('.keys').classList.remove('prompt');
+  $('.keys').style.filter = '';
   const profile = tab.textContent;
   document.querySelectorAll('.profiles button').forEach(btn => btn.setAttribute('aria-pressed',btn === tab));
   $('.keys').replaceChildren(...profiles[profile].map(([name,icon,color]) => {
@@ -142,11 +185,16 @@ function selectProfile(tab) {
     return button;
   }));
   updateMeter();
-  $('output').textContent = profile === 'Stream' ? 'Tap Score to count. Hold to reset.' : '';
+  $('output').textContent = profile === 'Stream' ? 'Tap Score to count. Hold to reset.' : profile === 'Dev' ? 'Tap Tests to try a Live Deck prompt.' : '';
   updateKeys();
 }
 document.querySelectorAll('.profiles button').forEach(tab => tab.onclick = () => selectProfile(tab));
-selectProfile($('.profiles button'));
+selectProfile($('.profiles [aria-pressed=true]'));
+$('#try-live').onclick = () => {
+  selectProfile($('.profiles button:nth-child(2)'));
+  promptTests();
+  $('.keys button').focus({preventScroll:true});
+};
 $('#try-score').onclick = () => {
   selectProfile($('.profiles button'));
   $('.keys [data-name="Score"]').focus({ preventScroll: true });
@@ -223,29 +271,25 @@ platforms.forEach(button => button.onclick = () => selectPlatform(button));
 const os = navigator.userAgentData?.platform || navigator.platform;
 selectPlatform(platforms[/mac/i.test(os) ? 2 : /linux/i.test(os) ? 1 : 0]);
 
-
-// Keep the bundled release links until all builds for this source version exist.
+// All links fall back to the latest published release if asset discovery fails.
 async function checkRelease() {
-  const tag = 'v1.7.2';
-  const base = 'https://github.com/hathym/akp153-studio/releases/';
-  const links = [...document.querySelectorAll('#install a[href*="/releases/"]')];
-  const bundled = $('.build-version').textContent;
-  if (bundled === tag) return;
   try {
     const response = await fetch('https://api.github.com/repos/hathym/akp153-studio/releases/latest',
       { signal: AbortSignal.timeout(6000) });
     if (!response.ok) return;
     const release = await response.json();
-    if (release.tag_name !== tag || release.draft || release.prerelease) return;
-    const names = new Set(release.assets.filter(asset => asset.state === 'uploaded' && asset.size > 0)
-      .map(asset => asset.name));
-    const targets = links.map(link => link.href.replaceAll(bundled, tag));
-    if (!targets.every(url => url === base + 'tag/' + tag ||
-        (url.startsWith(base + 'download/' + tag + '/') && names.has(url.split('/').pop())))) return;
-    links.forEach((link, index) => { link.href = targets[index]; });
+    if (release.draft || release.prerelease || !/^v\d+\.\d+\.\d+$/.test(release.tag_name)) return;
+    const assets = new Set(release.assets.filter(a => a.state === 'uploaded' && a.size > 0).map(a => a.name));
+    const tag = release.tag_name;
     $('.build-version').textContent = tag;
+    document.querySelectorAll('[data-asset]').forEach(link => {
+      const file = link.dataset.asset.replace('{version}', tag.slice(1));
+      if (!assets.has(file)) return;
+      link.href = 'https://github.com/hathym/akp153-studio/releases/download/' + tag + '/' + file;
+      link.hidden = false;
+    });
   } catch {
-    // Offline visitors retain working links to the bundled release.
+    // The release page works without the GitHub API.
   }
 }
 checkRelease();

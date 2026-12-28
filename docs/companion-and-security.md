@@ -32,6 +32,12 @@ Turn any smartphone or tablet on your local Wi-Fi into a responsive, full-screen
 
 ---
 
+### Live Deck and the companion
+
+Temporary alerts and Canvas are local to Studio and the USB deck. During a temporary display, the companion may show the previous profile or empty previews. Normal slot triggers are suppressed until the display closes. Answer in the local inbox or on the hardware.
+
+The QR pairing token cannot access `/api/live`, `/api/live/mcp` or `/api/live/webhook`. A local MCP client and a local webhook sender use separate bearer tokens. Anyone with the same integration token shares its access. Revoke a token under **Live Deck > Connections** or restart Studio. [Review permissions and retention](live-deck.md#connections).
+
 ## Security Architecture & Threat Model
 
 Because AKP153 Studio can execute shell commands, Python scripts, keyboard input, and LLM requests on your Windows PC, it enforces a strict **defense-in-depth** boundary between `localhost` administration and `LAN` Touch Deck operation.

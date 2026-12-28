@@ -183,3 +183,15 @@ footer span {margin-right:auto}
 .keys button:focus-visible {outline:3px solid var(--color)}
 .keys button[data-name="Score"] {touch-action:manipulation;user-select:none;-webkit-touch-callout:none}
 @media (max-width:620px) {output {font-size:12px}}
+
+.live-link {display:inline-block;margin-top:18px;font:600 14px var(--mono);color:#a33716}
+#live {padding:44px 0;margin-top:0}
+#live h2 {max-width:13ch;line-height:1.04}
+#live p {max-width:34em}
+.keys.prompt > * {display:grid;place-items:center;aspect-ratio:1;border-radius:1.85cqw;
+  background:#102034;color:white;font:600 2.45cqw var(--mono)}
+.keys.prompt > :first-child {color:#73eeb2}
+.keys.prompt button:enabled {--color:#73eeb2;color:var(--color);box-shadow:inset 0 0 0 .4cqw currentColor}
+.keys.prompt button:enabled:hover,.keys.prompt .done {background:#73eeb2;color:#102034}
+.keys.prompt button:disabled {cursor:default}
+@media(max-width:940px){#live {gap:24px}}

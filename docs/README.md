@@ -1,9 +1,11 @@
 # AKP153 Studio Documentation
 
-These guides cover the **1.7.0 source build** on Windows, Linux and macOS. [Download the latest published build and view checksums](https://github.com/hathym/akp153-studio/releases/latest).
+These guides cover the **1.8.0 source build** on Windows, Linux and macOS. [Download the latest published build and view checksums](https://github.com/hathym/akp153-studio/releases/latest).
 
 | I want to... | Start here |
 | --- | --- |
+| Answer an agent or send a build notification | [MCP tools](live-deck.md#mcp-agent), [webhook](live-deck.md#local-webhook) or [Python action](live-deck.md#studio-python-action) |
+| Turn the entire deck into a dashboard | [Canvas](live-deck.md#canvas) |
 | Connect a deck or try Studio without one | [Installation and USB setup](getting-started.md) |
 | Find a key across profiles or bulk-edit a page | [Find keys](workspace-and-deck.md#find-keys) and [Bulk edit](workspace-and-deck.md#bulk-edit) |
 | Build and preview a multi-step workflow | [Visual workflow builder](workflows.md#visual-workflow-builder-and-preview) |
@@ -21,6 +23,7 @@ These guides cover the **1.7.0 source build** on Windows, Linux and macOS. [Down
 | Guide | What You Will Learn |
 | :--- | :--- |
 | **[Getting Started & Hardware Setup](getting-started.md)** | Installation, 8 supported Ajazz/Mirabox VID/PID models, CLI flags, Windows System Tray, and first-run walkthrough. |
+| **[Live Deck](live-deck.md)** | Try the inbox, control an animated Canvas and manage agent permissions. |
 | **[Studio Workspace, Tile Designer & Profiles](workspace-and-deck.md)** | Interactive 18-key deck, Action Library, Tile Appearance Designer, `.sdIconPack` packs, animated GIFs, 2-State Toggles, Long-Press, Auto-Switch Profiles, Templates, Sub-Folders, Wallpapers, and Keyboard Shortcuts. |
 | **[Actions Reference (29 Action Types)](actions-reference.md)** | Detailed parameters, options, and examples for every built-in action across Code, Input, System, Audio/Media, OBS, AI, Network, Multi-Action, Plugins, and Deck control. |
 | **[Variables, conditions and schedules](workflows.md)** | Build a counter, choose actions with If / Else and schedule weekly profile changes. |

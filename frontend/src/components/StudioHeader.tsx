@@ -1,5 +1,6 @@
 import {
   Check,
+  Bell,
   Search,
   Command,
   Cpu,
@@ -44,6 +45,7 @@ interface StudioHeaderProps {
   onBrightnessChange: (value: number) => void;
   onToggleSleep: () => void;
   onOpenSettings: () => void;
+  onLiveDeck?: () => void;
   onFindKeys: () => void;
   onOpenCommand: () => void;
   canUndo: boolean;
@@ -68,6 +70,7 @@ export function StudioHeader({
   onBrightnessChange,
   onToggleSleep,
   onOpenSettings,
+  onLiveDeck,
   onFindKeys,
   onOpenCommand,
   canUndo,
@@ -343,6 +346,11 @@ export function StudioHeader({
           </IconButton>
         </Tooltip>
 
+        {onLiveDeck && <Tooltip content="Live Deck" side="bottom">
+          <IconButton variant="neutral" size="sm" aria-label="Live Deck" onClick={onLiveDeck}>
+            <Bell size={15} />
+          </IconButton>
+        </Tooltip>}
         <Tooltip content="Find keys (Ctrl+Shift+F)" side="bottom">
           <IconButton variant="neutral" size="sm" aria-label="Find keys" onClick={onFindKeys}>
             <Search size={15} />

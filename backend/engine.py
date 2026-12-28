@@ -20,6 +20,7 @@ from . import automation, config_store, profile_package, shortcuts
 from .support import StudioSupport
 from .actions import execute_action, get_foreground_process_name, send_hotkey_down, send_hotkey_up
 from .audio_ctrl import get_master_audio_peak
+from .live import LiveDeck
 from .driver import AKP153Device, KEY_COUNT, SIDE_SLOTS, find_devices
 from .icon_packs import IconPackManager
 from .models import make_slot, new_id, redact_config_secrets
@@ -58,6 +59,7 @@ class StudioEngine:
         self.config_path = self.data_dir / "config.json"
 
         self._lock = threading.RLock()
+        self.live = LiveDeck(self)
         fresh = not self.config_path.exists() and not config_store.backups(self.config_path)
         self.config: dict[str, Any] = self._load_config()
         self.support = StudioSupport(self.data_dir / "studio_support.json", fresh)
@@ -154,10 +156,14 @@ class StudioEngine:
         local_text = json.dumps({"type": msg_type, "payload": payload})
         remote_text: Optional[str] = None
         # Do not leak admin logs or toast outputs (script stdout / AI text) to LAN Companion clients
-        skip_remote = msg_type in {"log", "toast"}
+        skip_remote = msg_type in {"log", "toast", "live_previews", "live_display"}
+        if msg_type == "live_previews":
+            local_text = json.dumps({"type": "previews", "payload": payload})
         if msg_type == "state" and isinstance(payload, dict) and isinstance(payload.get("config"), dict):
             redacted = dict(payload)
             redacted.pop("variables", None)
+            if redacted.pop("live_display", False):
+                redacted["previews"] = {}
             redacted["logs"] = []
             redacted["config"] = redact_config_secrets(payload["config"])
             if isinstance(redacted.get("plugins_state"), dict):
@@ -357,6 +363,7 @@ class StudioEngine:
                 "active_slots": copy.deepcopy(active_slots),
                 "folder_breadcrumbs": self.get_folder_breadcrumbs(),
                 "previews": dict(self._previews),
+                "live_display": self.live.display_id,
                 "toggles": toggles,
                 "pressed": sorted(self.pressed_keys),
                 "logs": list(self.logs),
@@ -443,6 +450,8 @@ class StudioEngine:
         return p if p.is_file() else None
 
     def _render_slot_image(self, slot_key: int) -> tuple[Any, bool]:
+        if self.live.frames:
+            return self.live.frames[slot_key], True
         slots = self.get_active_slots_dict()
         slot_str = str(slot_key)
         slot_cfg = slots.get(slot_str)
@@ -499,6 +508,7 @@ class StudioEngine:
     def render_all(self, force_hw: bool = False) -> None:
         with self._lock:
             dev = self._device
+            private = bool(self.live.frames)
             hw_dirty = False
             preview_updates: dict[str, str] = {}
 
@@ -524,10 +534,11 @@ class StudioEngine:
                     self._handle_device_error(exc)
 
         if preview_updates:
-            self._broadcast("previews", preview_updates)
+            self._broadcast("live_previews" if private else "previews", preview_updates)
 
     def render_slot(self, slot_key: int, force_hw: bool = False) -> None:
         with self._lock:
+            private = bool(self.live.frames)
             img, _ = self._render_slot_image(slot_key)
             data_url = image_to_data_url(img)
             changed = self._previews.get(slot_key) != data_url
@@ -541,7 +552,7 @@ class StudioEngine:
                     self._handle_device_error(exc)
 
         if changed:
-            self._broadcast("previews", {str(slot_key): data_url})
+            self._broadcast("live_previews" if private else "previews", {str(slot_key): data_url})
 
     def _render_screensaver_to_hw(self) -> bool:
         ss_path = self._wallpaper_path("screensaver")
@@ -1107,6 +1118,8 @@ class StudioEngine:
             return
 
         with self._lock:
+            if self.live.frames:
+                return
             slots = self.get_active_slots_dict()
             slot_str = str(slot_key)
             slot_cfg = copy.deepcopy(slots.get(slot_str))
@@ -1205,6 +1218,7 @@ class StudioEngine:
             timers = list(self._long_timers.values())
             self._long_timers.clear()
             self._long_fired.clear()
+            self.live.down.clear()
             self.pressed_keys.clear()
         for t in timers:
             try:
@@ -1218,6 +1232,19 @@ class StudioEngine:
                 pass
 
     def _handle_physical_key(self, key: int, is_pressed: bool) -> None:
+        with self._lock:
+            if not is_pressed and key in self.live.down:
+                self.live.down.discard(key)
+                return
+            if is_pressed and self.live.frames:
+                if self._device and self._device.info.protocol_version > 2:
+                    self.live.down.add(key)
+                self._last_activity = time.monotonic()
+                if self._asleep:
+                    self.toggle_sleep(False)
+                else:
+                    self.live.press(key, self.live.queue[0]["id"])
+                return
         if is_pressed:
             with self._input_lock:
                 self.pressed_keys.add(key)
@@ -1425,9 +1452,13 @@ class StudioEngine:
         """Check visible layer deadlines, GIF frames and audio meters at 4 FPS."""
         while not self._stop_event.is_set():
             self._stop_event.wait(0.24)
-            if self._stop_event.is_set() or self._asleep:
+            if self._stop_event.is_set() or (self._asleep and not self.live.frames):
                 continue
             self._anim_frame += 1
+            with self._lock:
+                if self.live.frames:
+                    self.live.tick()
+                    continue
             anim_keys: list[int] = []
             with self._lock:
                 slots = self.get_active_slots_dict()

@@ -31,6 +31,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 from .audio_ctrl import list_audio_sessions, list_playback_devices
 from .driver import KEY_COUNT
 from . import automation, config_store, profile_package, support
+from .live_api import live_routes
 from .engine import StaleSlotError, StudioEngine
 from .llm_ctrl import (
     auto_style_slots,
@@ -281,6 +282,8 @@ async def index_page(_request: Request) -> Response:
 
 
 def _redact_state_for_lan(state: dict) -> None:
+    if state.pop("live_display", False):
+        state["previews"] = {}
     state.pop("variables", None)
     if "meta" in state:
         state["meta"]["local_admin"] = False
@@ -1250,6 +1253,7 @@ async def ws_endpoint(ws: WebSocket) -> None:
 
 
 routes = [
+    *live_routes(engine),
     Route("/", index_page),
     Route("/api/support", api_support, methods=["GET", "PATCH"]),
     Route("/api/support/updates", api_updates, methods=["POST"]),

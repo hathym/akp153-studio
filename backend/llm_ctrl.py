@@ -437,7 +437,9 @@ def generate_python_code(
             "Built-in globals already injected: slot, toggled, httpx, psutil, set_tile_text(title, sub), "
             "set_tile_color(bg, accent=None, bg2=None, fg=None), set_tile_icon(icon), set_tile_emoji(emoji), "
             "set_brightness(0..100), switch_profile(id), goto_page(idx), enter_folder(k), exit_folder(), "
-            "clipboard_get(), clipboard_set(text), toast(msg), ask_ai(prompt). "
+            "clipboard_get(), clipboard_set(text), toast(msg), "
+            "notify_deck(title, choices=None, priority=1, ttl=60, progress=None, uid=None), "
+            "notification_result(uid), ask_ai(prompt). "
             "Use print() to log output to the Live Activity Console. "
             "Return ONLY raw Python code without markdown fences or explanations."
         )
