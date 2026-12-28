@@ -80,6 +80,7 @@ jobs:
             --build-only --skip-frontend --skip-tests --linux-appimage
 
       - name: Verify glibc <= 2.35 and offline X11 tray startup
+        shell: bash
         run: |
           set -euo pipefail
           VER="${{ steps.meta.outputs.version }}"
