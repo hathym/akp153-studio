@@ -1522,8 +1522,10 @@ def execute_action(
     if atype == "widget":
         kind = str(params.get("kind") or "clock")
         slot_uid = engine.slot_uid(slot_key)
-        msg = engine.widgets.handle_widget_press(kind, slot_uid, params, is_long=is_long)
-        engine.render_slot(slot_key)
+        try:
+            msg = engine.widgets.handle_widget_press(kind, slot_uid, params, is_long=is_long)
+        finally:
+            engine.render_slot(slot_key)
         return msg
 
     if atype == "elgato_plugin":

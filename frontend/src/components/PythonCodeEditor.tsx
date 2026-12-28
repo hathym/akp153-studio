@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Maximize2, Minimize2, Sparkles } from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Check, Copy, Maximize2, Minimize2, Sparkles } from 'lucide-react';
 import { Button, Input } from '@mercuryui/ui';
 import { studioApi } from '../api/studioApi';
 
@@ -122,6 +122,24 @@ export function PythonCodeEditor({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const preRef = useRef<HTMLPreElement>(null);
   const gutterRef = useRef<HTMLDivElement>(null);
+  const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
+
+  useEffect(() => {
+    if (copyStatus === 'idle') return;
+    const timer = window.setTimeout(() => setCopyStatus('idle'), copyStatus === 'failed' ? 5000 : 1800);
+    return () => window.clearTimeout(timer);
+  }, [copyStatus]);
+
+  const copyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopyStatus('copied');
+    } catch {
+      textareaRef.current?.focus();
+      textareaRef.current?.select();
+      setCopyStatus('failed');
+    }
+  };
 
   const runCopilot = async () => {
     if (!copilotPrompt.trim()) return;
@@ -159,6 +177,26 @@ export function PythonCodeEditor({
       gutterRef.current.scrollTop = ta.scrollTop;
     }
   };
+
+  useLayoutEffect(() => {
+    const ta = textareaRef.current;
+    const pre = preRef.current;
+    const gutter = gutterRef.current;
+    if (!ta || !pre || !gutter) return;
+    // The textarea's scrollbars reduce its viewport. Match the scroll limits
+    // so the highlight layer and line numbers reach the same final row/column.
+    const resize = () => {
+      pre.style.width = ta.clientWidth + 'px';
+      pre.style.height = gutter.style.height = ta.clientHeight + 'px';
+      syncScroll();
+    };
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(ta);
+    return () => observer.disconnect();
+  }, []);
+
+  useLayoutEffect(syncScroll, [value]);
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     const ta = e.currentTarget;
@@ -218,6 +256,16 @@ export function PythonCodeEditor({
         <div className="py-editor-bar-right">
           <button
             type="button"
+            className="py-editor-ai-btn"
+            title="Copy all Python code"
+            disabled={!value}
+            onClick={copyCode}
+          >
+            {copyStatus === 'copied' ? <Check size={12} /> : <Copy size={12} />}
+            <span aria-live="polite">{copyStatus === 'copied' ? 'Copied' : 'Copy'}</span>
+          </button>
+          <button
+            type="button"
             className={`py-editor-ai-btn${copilotOpen ? ' active' : ''}`}
             onClick={() => {
               setCopilotOpen((o) => !o);
@@ -241,6 +289,12 @@ export function PythonCodeEditor({
           </button>
         </div>
       </div>
+
+      {copyStatus === 'failed' && (
+        <div className="py-copilot-bar" role="status">
+          Clipboard unavailable. Code selected. Press Ctrl+C or ⌘C to copy.
+        </div>
+      )}
 
       {copilotOpen && (
         <div className="py-copilot-bar">

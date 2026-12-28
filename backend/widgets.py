@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import datetime
 import io
 import json
@@ -13,7 +12,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -29,8 +28,14 @@ _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if IS_WINDOWS else 0
 class WidgetManager:
     """Thread-safe cache and interactive state for all live AKP153 Studio widgets."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        on_python_update: Optional[Callable[[str], None]] = None,
+        log_fn: Optional[Callable[[str, str], None]] = None,
+    ) -> None:
         self._lock = threading.RLock()
+        self._on_python_update = on_python_update
+        self._log_fn = log_fn
         self._net_last = psutil.net_io_counters()
         self._net_ts = time.monotonic()
         self._net_down_bps = 0.0
@@ -53,9 +58,11 @@ class WidgetManager:
         # Interactive sticky note counter per slot key_id -> int
         self._note_counts: dict[str, int] = {}
 
-        # Custom scheduled Python live widgets: slot_uid -> {ts, code, value, sub, pct, accent, error}
+        # Custom scheduled Python live widgets: slot_uid -> {ts, code, value, sub, prefer_sub, pct, accent, error}
         self._py_widget_cache: dict[str, dict[str, Any]] = {}
         self._py_widget_inflight: set[str] = set()
+        self._py_widget_pending: dict[str, str] = {}
+        self._py_widget_gen: dict[str, int] = {}
 
     def sample_telemetry(self, *, gpu=True) -> None:
         now = time.monotonic()
@@ -173,6 +180,30 @@ class WidgetManager:
         *,
         is_long: bool = False,
     ) -> str:
+        if kind == "python_widget":
+            code = str(params.get("code") or "")
+            if not code.strip():
+                with self._lock:
+                    self._py_widget_cache.pop(slot_uid, None)
+                    self._py_widget_pending.pop(slot_uid, None)
+                    self._py_widget_gen[slot_uid] = self._py_widget_gen.get(slot_uid, 0) + 1
+                return "Python widget script is empty"
+            with self._lock:
+                gen = self._py_widget_gen.get(slot_uid, 0) + 1
+                self._py_widget_gen[slot_uid] = gen
+                self._py_widget_pending.pop(slot_uid, None)
+            entry = self._eval_python_widget(code)
+            entry["ts"] = time.monotonic()
+            with self._lock:
+                if self._py_widget_gen.get(slot_uid, 0) == gen:
+                    self._py_widget_cache[slot_uid] = entry
+            if entry.get("error"):
+                raise RuntimeError(entry["error"])
+            summary = f"{entry['value']} · {entry['sub']}" if entry["sub"] else entry["value"]
+            if entry.get("stdout") and entry["stdout"] not in (entry["value"], entry["sub"]):
+                summary = f"{summary} | {entry['stdout'][:160]}"
+            return f"Python Live -> {summary}"
+
         with self._lock:
             if kind == "stopwatch":
                 st = self._stopwatches.setdefault(
@@ -240,12 +271,6 @@ class WidgetManager:
                 self._weather_cache.pop(city.lower(), None)
                 self._fetch_weather_async(city)
                 return f"Refreshing weather for {city}"
-
-            if kind == "python_widget":
-                self._py_widget_cache.pop(slot_uid, None)
-                code = str(params.get("code") or "")
-                self._run_python_widget_async(slot_uid, code)
-                return "Refreshed Python widget"
 
         if kind == "now_playing":
             from .actions import send_media_command
@@ -443,90 +468,177 @@ class WidgetManager:
 
         if kind == "python_widget":
             code = str(params.get("code") or "")
-            interval = max(2, min(3600, int(params.get("interval_sec") or 5)))
+            try:
+                interval = max(2, min(3600, int(float(params.get("interval_sec") or 5))))
+            except (TypeError, ValueError):
+                interval = 5
+            if not code.strip():
+                with self._lock:
+                    self._py_widget_cache.pop(slot_uid, None)
+                    self._py_widget_pending.pop(slot_uid, None)
+                return {"mode": "value", "value": "--", "sub": "PYTHON"}
             with self._lock:
                 entry = self._py_widget_cache.get(slot_uid)
-            need_run = (
-                entry is None
-                or entry.get("code") != code
-                or (time.monotonic() - float(entry.get("ts", 0.0))) >= interval
-            )
-            if need_run and code.strip():
+                inflight = slot_uid in self._py_widget_inflight
+            code_changed = entry is None or entry.get("code") != code
+            expired = entry is not None and (time.monotonic() - float(entry.get("ts", 0.0))) >= interval
+            if code_changed or expired:
                 self._run_python_widget_async(slot_uid, code)
-            if not entry:
-                return {"mode": "value", "value": "…", "sub": "PYTHON"}
-            if entry.get("pct") is not None:
-                return {
-                    "mode": "gauge",
-                    "value": str(entry.get("value", "--")),
-                    "sub": str(entry.get("sub", "")),
-                    "pct": float(entry["pct"]),
-                    "accent_override": entry.get("accent"),
-                }
-            return {
-                "mode": "value",
+                inflight = True
+            if not entry or entry.get("code") != code:
+                return {"mode": "value", "value": "…", "sub": "PYTHON", "pending": True}
+            payload: dict[str, Any] = {
+                "mode": "gauge" if entry.get("pct") is not None else "value",
                 "value": str(entry.get("value", "--")),
                 "sub": str(entry.get("sub", "")),
+                "prefer_sub": bool(entry.get("prefer_sub")),
                 "accent_override": entry.get("accent"),
             }
+            if entry.get("pct") is not None:
+                payload["pct"] = float(entry["pct"])
+            if inflight:
+                payload["pending"] = True
+            return payload
 
         return {"mode": "value", "value": "--", "sub": kind.upper()}
+
+    @staticmethod
+    def _eval_python_widget(code: str) -> dict[str, Any]:
+        buf = io.StringIO()
+
+        def _widget_print(*args: Any, sep: str = " ", end: str = "\n", **_kw: Any) -> None:
+            buf.write(sep.join(str(a) for a in args) + end)
+
+        ns: dict[str, Any] = {
+            "__name__": "__akp153_widget__",
+            "httpx": httpx,
+            "psutil": psutil,
+            "datetime": datetime,
+            "json": json,
+            "math": math,
+            "clipboard_get": clipboard_get,
+            "print": _widget_print,
+            "value": None,
+            "subtitle": None,
+            "pct": None,
+            "accent": None,
+        }
+        try:
+            exec(compile(code.replace("\r\n", "\n"), "<akp153:py-widget>", "exec"), ns, ns)
+            if ns.get("value") is None and not buf.getvalue().strip() and callable(ns.get("render")):
+                rendered = ns["render"]()
+                if isinstance(rendered, dict):
+                    if ns.get("value") is None:
+                        v = rendered.get("value") if rendered.get("value") is not None else rendered.get("title")
+                        if v is not None:
+                            ns["value"] = v
+                    if ns.get("subtitle") is None:
+                        s = rendered.get("subtitle") if rendered.get("subtitle") is not None else rendered.get("sub")
+                        if s is not None:
+                            ns["subtitle"] = s
+                    if ns.get("pct") is None and rendered.get("pct") is not None:
+                        ns["pct"] = rendered.get("pct")
+                    if ns.get("accent") is None and rendered.get("accent") is not None:
+                        ns["accent"] = rendered.get("accent")
+                elif isinstance(rendered, (tuple, list)):
+                    if len(rendered) >= 1 and rendered[0] is not None and ns.get("value") is None:
+                        ns["value"] = rendered[0]
+                    if len(rendered) >= 2 and rendered[1] is not None and ns.get("subtitle") is None:
+                        ns["subtitle"] = rendered[1]
+                elif rendered is not None and ns.get("value") is None:
+                    ns["value"] = rendered
+
+            stdout_text = buf.getvalue().strip()
+            out_lines = [ln.strip() for ln in stdout_text.splitlines() if ln.strip()]
+            val_raw = ns.get("value")
+            sub_raw = ns.get("subtitle")
+            val_str = "--"
+            sub_str = ""
+            if val_raw is not None:
+                val_str = str(val_raw)[:14]
+            elif out_lines:
+                val_str = out_lines[0][:14]
+            if sub_raw is not None:
+                sub_str = str(sub_raw)[:14]
+            elif len(out_lines) > 1:
+                sub_str = out_lines[1][:14]
+
+            pct_val: Optional[float] = None
+            if ns.get("pct") is not None:
+                pct_val = float(ns["pct"])
+                if not math.isfinite(pct_val):
+                    raise ValueError("pct must be finite")
+
+            accent_ov: Optional[str] = None
+            acc_raw = ns.get("accent")
+            if isinstance(acc_raw, str):
+                acc_clean = acc_raw.strip()
+                if acc_clean.startswith("#"):
+                    accent_ov = acc_clean
+
+            return {
+                "code": code,
+                "value": val_str,
+                "sub": sub_str,
+                "prefer_sub": sub_raw is not None or len(out_lines) > 1,
+                "pct": pct_val,
+                "accent": accent_ov,
+                "error": None,
+                "stdout": stdout_text,
+            }
+        except Exception as exc:
+            err_msg = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
+            err_sub = (str(exc) or type(exc).__name__)[:14]
+            return {
+                "code": code,
+                "value": "ERR",
+                "sub": err_sub,
+                "prefer_sub": True,
+                "pct": None,
+                "accent": None,
+                "error": err_msg,
+                "stdout": "",
+            }
 
     def _run_python_widget_async(self, slot_uid: str, code: str) -> None:
         with self._lock:
             if slot_uid in self._py_widget_inflight:
+                self._py_widget_pending[slot_uid] = code
                 return
             self._py_widget_inflight.add(slot_uid)
+            self._py_widget_pending.pop(slot_uid, None)
 
         def worker() -> None:
-            val_str = "--"
-            sub_str = ""
-            pct_val: Optional[float] = None
-            accent_ov: Optional[str] = None
+            cur_code = code
             try:
-                buf = io.StringIO()
-                ns: dict[str, Any] = {
-                    "__name__": "__akp153_widget__",
-                    "httpx": httpx,
-                    "psutil": psutil,
-                    "datetime": datetime,
-                    "json": json,
-                    "math": math,
-                    "clipboard_get": clipboard_get,
-                    "value": None,
-                    "subtitle": None,
-                    "pct": None,
-                    "accent": None,
-                }
-                with contextlib.redirect_stdout(buf):
-                    exec(compile(code, "<akp153:py-widget>", "exec"), ns, ns)
-                out_lines = [ln.strip() for ln in buf.getvalue().splitlines() if ln.strip()]
-                if ns.get("value") is not None:
-                    val_str = str(ns["value"])[:14]
-                elif out_lines:
-                    val_str = out_lines[0][:14]
-                if ns.get("subtitle") is not None:
-                    sub_str = str(ns["subtitle"])[:14]
-                elif len(out_lines) > 1:
-                    sub_str = out_lines[1][:14]
-                if ns.get("pct") is not None:
-                    pct_val = float(ns["pct"])
-                if isinstance(ns.get("accent"), str) and ns["accent"].startswith("#"):
-                    accent_ov = ns["accent"]
-            except Exception as exc:
-                val_str = "ERR"
-                sub_str = str(exc)[:14]
+                while True:
+                    with self._lock:
+                        gen = self._py_widget_gen.get(slot_uid, 0) + 1
+                        self._py_widget_gen[slot_uid] = gen
+                        prev_entry = self._py_widget_cache.get(slot_uid)
+                        prev_error = prev_entry.get("error") if prev_entry else None
+                    entry = self._eval_python_widget(cur_code)
+                    entry["ts"] = time.monotonic()
+                    with self._lock:
+                        next_code = self._py_widget_pending.pop(slot_uid, None)
+                        if self._py_widget_gen.get(slot_uid, 0) == gen and next_code is None:
+                            self._py_widget_cache[slot_uid] = entry
+                        elif next_code is None:
+                            break
+                    if next_code is not None and next_code.strip():
+                        cur_code = next_code
+                        continue
+                    if entry.get("error") and entry["error"] != prev_error and self._log_fn is not None:
+                        self._log_fn("error", f"Python Live Widget error: {entry['error']}")
+                    break
             finally:
                 with self._lock:
-                    self._py_widget_cache[slot_uid] = {
-                        "ts": time.monotonic(),
-                        "code": code,
-                        "value": val_str,
-                        "sub": sub_str,
-                        "pct": pct_val,
-                        "accent": accent_ov,
-                    }
                     self._py_widget_inflight.discard(slot_uid)
+                if self._on_python_update is not None:
+                    try:
+                        self._on_python_update(slot_uid)
+                    except Exception:
+                        pass
 
         threading.Thread(target=worker, daemon=True).start()
 

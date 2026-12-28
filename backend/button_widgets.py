@@ -130,6 +130,11 @@ class ButtonWidgets:
                 self.engine.widgets.handle_widget_press(item["kind"], key, item, is_long=is_long)
                 self.samples.pop(key, None)
 
+    def invalidate(self, uid: str) -> None:
+        prefix = f"{uid}:widget:"
+        for key in [k for k in self.samples if k.startswith(prefix)]:
+            self.samples.pop(key, None)
+
     def refresh(self, key, slot):
         """Return True only when a layer changed since the last frame."""
         uid = self.engine.slot_uid(key)
@@ -152,7 +157,7 @@ class ButtonWidgets:
                     layers.append(old[2])
                     continue
                 delay = 0.2
-            elif (data.get("value") == "." or data.get("temp") == "--°"
+            elif (data.get("value") in (".", "…") or data.get("temp") == "--°"
                   or (data.get("mode") == "now_playing" and not data.get("active"))):
                 delay = min(delay, 1)
             value = data.get("value", data.get("temp", data.get("day", data.get("title", "--"))))

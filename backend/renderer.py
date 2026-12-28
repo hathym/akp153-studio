@@ -723,7 +723,11 @@ def render_tile(
         if wmode == "gauge":
             pct = max(0.0, min(100.0, float(widget_data.get("pct", 0.0))))
             val_str = str(widget_data.get("value", ""))
-            sub_str = str(style.get("subtitle") or widget_data.get("sub", ""))
+            sub_str = (
+                str(widget_data.get("sub") or style.get("subtitle") or "")
+                if widget_data.get("prefer_sub")
+                else str(style.get("subtitle") or widget_data.get("sub", ""))
+            )
             v_scale = 0.24 if len(val_str) <= 4 else (0.19 if len(val_str) <= 6 else 0.15)
             f_val = _get_font(int(S * v_scale), bold=True)
             f_sub = _get_font(int(S * 0.125), bold=True)
@@ -740,7 +744,11 @@ def render_tile(
 
         # Default "value" widget mode (clock, world clock, stopwatch, net speed, page indicator, note)
         val_str = str(widget_data.get("value", ""))
-        sub_str = str(style.get("subtitle") or widget_data.get("sub", ""))
+        sub_str = (
+            str(widget_data.get("sub") or style.get("subtitle") or "")
+            if widget_data.get("prefer_sub")
+            else str(style.get("subtitle") or widget_data.get("sub", ""))
+        )
         if icon_name and icon_name != "none" and icon_name in BUILTIN_ICONS and len(val_str) <= 6:
             _draw_vector_icon(draw, icon_name, cx, int(S * 0.28), int(S * 0.16), accent)
             v_scale = 0.18 if len(val_str) <= 5 else 0.145

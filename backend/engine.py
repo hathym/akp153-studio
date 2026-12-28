@@ -66,7 +66,7 @@ class StudioEngine:
             self.recovery_notice = f"{self.recovery_notice} {warning}".strip()
         self._schedule_date = None
         self._schedule_fired: set[str] = set()
-        self.widgets = WidgetManager()
+        self.widgets = WidgetManager(on_python_update=self._on_python_widget_update, log_fn=self.add_log)
         self.button_widgets = ButtonWidgets(self)
         self.icon_packs = IconPackManager(self.packs_dir)
         self.obs_tally = ObsTallyMonitor(
@@ -357,6 +357,25 @@ class StudioEngine:
     def _on_obs_tally_change(self) -> None:
         self.render_all(force_hw=False)
         self._broadcast("obs_tally", self.obs_tally.get_state())
+
+    def _on_python_widget_update(self, slot_uid: str) -> None:
+        if self._stop_event.is_set():
+            return
+        keys_to_render: list[int] = []
+        with self._lock:
+            slots = self.get_active_slots_dict()
+            for k_str, slot_cfg in slots.items():
+                try:
+                    k = int(k_str)
+                except (TypeError, ValueError):
+                    continue
+                uid = self.slot_uid(k)
+                if uid == slot_uid or slot_uid.startswith(f"{uid}:widget:"):
+                    if slot_cfg.get("widgets"):
+                        self.button_widgets.invalidate(uid)
+                    keys_to_render.append(k)
+        for k in keys_to_render:
+            self.render_slot(k)
 
     def _obs_tally_for_action(self, action: dict[str, Any]) -> Optional[str]:
         if (action.get("type") or "") != "obs":

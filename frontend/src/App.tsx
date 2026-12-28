@@ -10,6 +10,7 @@ import { PagesBar } from './components/PagesBar';
 import { ProfileManagerDialog } from './components/ProfileManagerDialog';
 import { SettingsDialog, type SettingsTab } from './components/SettingsDialog';
 import { SlotInspector } from './components/SlotInspector';
+import { ResizableInspector } from './components/ResizableInspector';
 import { BulkEdit } from './components/BulkEdit';
 import { KeyFinder } from './components/KeyFinder';
 import { StudioCommandPalette } from './components/StudioCommandPalette';
@@ -621,34 +622,36 @@ export function App() {
           />
         </section>
 
-        <SlotInspector
-          nativeShortcuts={state.meta?.native_shortcuts}
-          selectedKey={selectedKey}
-          rawSlot={activeSlots[String(selectedKey)]}
-          previewSrc={state.previews[String(selectedKey)] || ''}
-          actionTypes={state.meta?.action_types || []}
-          builtinIcons={state.meta?.builtin_icons || []}
-          uploadedIcons={state.icons || []}
-          iconPacks={state.icon_packs || []}
-          installedPlugins={state.plugins_state?.plugins || []}
-          pages={activeProfile.pages}
-          profiles={state.config.profiles}
-          onOpenPluginManager={() => {
-            setSettingsTab('plugins');
-            setSettingsOpen(true);
-          }}
-          onUpdateSlot={(next, imm) => {
-            if (imm) pushUndoSnapshot();
-            void updateSlot(selectedKey, next, imm).catch((e) => notify(e.message, 'danger'));
-          }}
-          onTriggerSlot={(isLong) => handleTriggerKey(selectedKey, isLong)}
-          onEnterFolder={() => {
-            void studioApi.enterFolder(selectedKey).catch((e) => notify(e.message, 'danger'));
-          }}
-          onClearSlot={() => void handleClearKey(selectedKey)}
-          onUploadIcon={handleUploadIcon}
-          onImportIconPack={handleImportIconPack}
-        />
+        <ResizableInspector>
+          <SlotInspector
+            nativeShortcuts={state.meta?.native_shortcuts}
+            selectedKey={selectedKey}
+            rawSlot={activeSlots[String(selectedKey)]}
+            previewSrc={state.previews[String(selectedKey)] || ''}
+            actionTypes={state.meta?.action_types || []}
+            builtinIcons={state.meta?.builtin_icons || []}
+            uploadedIcons={state.icons || []}
+            iconPacks={state.icon_packs || []}
+            installedPlugins={state.plugins_state?.plugins || []}
+            pages={activeProfile.pages}
+            profiles={state.config.profiles}
+            onOpenPluginManager={() => {
+              setSettingsTab('plugins');
+              setSettingsOpen(true);
+            }}
+            onUpdateSlot={(next, imm) => {
+              if (imm) pushUndoSnapshot();
+              void updateSlot(selectedKey, next, imm).catch((e) => notify(e.message, 'danger'));
+            }}
+            onTriggerSlot={(isLong) => handleTriggerKey(selectedKey, isLong)}
+            onEnterFolder={() => {
+              void studioApi.enterFolder(selectedKey).catch((e) => notify(e.message, 'danger'));
+            }}
+            onClearSlot={() => void handleClearKey(selectedKey)}
+            onUploadIcon={handleUploadIcon}
+            onImportIconPack={handleImportIconPack}
+          />
+        </ResizableInspector>
       </main>
 
       <ActionLibraryDrawer

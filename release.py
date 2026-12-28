@@ -620,7 +620,16 @@ def _gh_download_existing_checksums(gh: str, tag: str, repo: str = "") -> str:
 
 def default_release_notes(version: str) -> str:
     changes = ""
-    if version == "1.7.0":
+    if version == "1.7.1":
+        changes = """### Python widget reliability & resizable inspector
+
+- Fix Python Live Widgets running concurrently without cross-talk or stdout corruption, re-rendering immediately on completion (including button widget layers).
+- Re-run the latest code when edited mid-execution, clear stale cache when emptied, and surface script errors cleanly in the console and tile state.
+- Add a resizable slot inspector divider (drag or use arrow keys, double-click/Enter to reset) with responsive deck scaling.
+- Polish Python code editor alignment, selection rendering, narrow-width toolbar, and clipboard copy fallback.
+
+"""
+    elif version == "1.7.0":
         changes = """### Live widgets on action buttons
 
 - Add up to eight layers to any key without changing its tap, toggle or hold actions.
