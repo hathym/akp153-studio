@@ -620,7 +620,15 @@ def _gh_download_existing_checksums(gh: str, tag: str, repo: str = "") -> str:
 
 def default_release_notes(version: str) -> str:
     changes = ""
-    if version == "1.7.1":
+    if version == "1.7.2":
+        changes = """### Faster Python code editor & reliable autosave
+
+- Buffer keystrokes locally inside the Python code editor and flush on blur, navigation, or Test Run so typing stays responsive without redundant slot writes.
+- Keep new code edits intact while an earlier autosave request is still completing.
+- Reduce line-number gutter and syntax-highlighting overhead for smoother editing on longer scripts.
+
+"""
+    elif version == "1.7.1":
         changes = """### Python widget reliability & resizable inspector
 
 - Fix Python Live Widgets running concurrently without cross-talk or stdout corruption, re-rendering immediately on completion (including button widget layers).

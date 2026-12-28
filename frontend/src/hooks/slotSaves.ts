@@ -9,6 +9,7 @@ function id(edit: Edit) {
 }
 
 export class SlotSaves {
+  private publishDraft?: () => void;
   private pending = new Map<string, Edit>();
   private failed = new Map<string, Failure>();
   private tail = Promise.resolve();
@@ -23,7 +24,15 @@ export class SlotSaves {
   }
 
   get dirty() {
-    return Boolean(this.pending.size || this.writing || this.failed.size);
+    return Boolean(this.publishDraft || this.pending.size || this.writing || this.failed.size);
+  }
+
+  // Only the focused code editor buffers changes. Its callback schedules the
+  // final slot snapshot synchronously before navigation or Test Run can proceed.
+  bufferCode(publish: () => void) {
+    this.publishDraft = publish;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => { void this.flush().catch(() => {}); }, 350);
   }
 
   schedule(edit: Edit, immediate = false) {
@@ -35,6 +44,9 @@ export class SlotSaves {
   }
 
   flush() {
+    const publish = this.publishDraft;
+    this.publishDraft = undefined;
+    publish?.();
     if (!this.pending.size) return this.tail;
     clearTimeout(this.timer);
     const batch = [...this.pending.values()];

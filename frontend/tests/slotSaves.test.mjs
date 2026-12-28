@@ -53,3 +53,40 @@ test('failed debounce keeps the original edit for retry', async () => {
   assert.equal(failure, undefined);
   assert.equal(saves.dirty, false);
 });
+
+test('Python typing publishes only the final text before navigation', async () => {
+  const calls = [];
+  const saves = new SlotSaves(e => calls.push(e), () => {});
+  const published = [];
+  for (const code of ['v', 'va', 'value = 1']) {
+    saves.bufferCode(() => {
+      published.push(code);
+      saves.schedule(edit(code));
+    });
+  }
+  assert.ok(saves.dirty);
+  assert.deepEqual(published, []);
+  await saves.flush();
+  assert.deepEqual(published, ['value = 1']);
+  assert.deepEqual(calls, [edit('value = 1')]);
+  assert.equal(saves.dirty, false);
+});
+
+test('Python autosave retains new typing while an older write finishes', async () => {
+  const calls = [];
+  let release;
+  const wait = new Promise(resolve => { release = resolve; });
+  const saves = new SlotSaves(async e => {
+    calls.push(e);
+    if (calls.length === 1) await wait;
+  }, () => {});
+  saves.bufferCode(() => saves.schedule(edit('first')));
+  await new Promise(resolve => setTimeout(resolve, 400));
+  assert.deepEqual(calls, [edit('first')]);
+  saves.bufferCode(() => saves.schedule(edit('second')));
+  saves.bufferCode(() => saves.schedule(edit('')));
+  release();
+  await saves.flush();
+  assert.deepEqual(calls, [edit('first'), edit('')]);
+  assert.equal(saves.dirty, false);
+});

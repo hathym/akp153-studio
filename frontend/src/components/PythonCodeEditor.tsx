@@ -1,7 +1,10 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import type { SlotSaves } from '../hooks/slotSaves';
 import { Check, Copy, Maximize2, Minimize2, Sparkles } from 'lucide-react';
 import { Button, Input } from '@mercuryui/ui';
 import { studioApi } from '../api/studioApi';
+
+export const CodeEditContext = createContext<{ saves: SlotSaves; address: string } | null>(null);
 
 interface PythonCodeEditorProps {
   value: string;
@@ -100,20 +103,59 @@ function highlightPython(code: string): ReactNode[] {
     nodes.push(code.slice(lastIndex));
   }
 
-  // Trailing newline ensures the pre height always matches textarea when last line is empty
-  if (code.endsWith('\n') || code.length === 0) {
-    nodes.push('\n');
-  }
-
   return nodes;
 }
 
-export function PythonCodeEditor({
-  value,
+// Chunk at complete lines so editing a token doesn't rebuild every span below it.
+// A multi-line string must stay in the same chunk as its opening delimiter.
+const HighlightChunk = memo(function HighlightChunk({ code }: { code: string }) {
+  return <>{highlightPython(code)}</>;
+});
+
+function highlightChunks(value: string) {
+  const chunks: ReactNode[] = [];
+  let start = 0;
+  let lines = 0;
+  const multiline = value.includes('"""') || value.includes("'''");
+  const boundaries = multiline ? new RegExp(PY_TOKEN_RE.source + '|\\n', 'g') : /\n/g;
+  let match;
+  while ((match = boundaries.exec(value))) {
+    if (match[0] !== '\n' || ++lines < 24) continue;
+    chunks.push(<HighlightChunk key={chunks.length} code={value.slice(start, boundaries.lastIndex)} />);
+    start = boundaries.lastIndex;
+    lines = 0;
+  }
+  const tail = value.slice(start) + (value.endsWith('\n') ? '\n' : '');
+  chunks.push(<HighlightChunk key={chunks.length} code={tail} />);
+  return chunks;
+}
+
+export function PythonCodeEditor(props: PythonCodeEditorProps) {
+  const target = useContext(CodeEditContext);
+  return <CodeEditor key={target?.address} {...props} saves={target?.saves} />;
+}
+
+function CodeEditor({
+  value: saved,
   placeholder,
   mode = 'action',
-  onChange,
-}: PythonCodeEditorProps) {
+  onChange: publish,
+  saves,
+}: PythonCodeEditorProps & { saves?: SlotSaves }) {
+  const [draft, setDraft] = useState<string>();
+  const value = draft ?? saved;
+  const onChange = (code: string) => {
+    // AI Studio drafts must invalidate script approval immediately.
+    if (!saves) return publish(code);
+    setDraft(code);
+    saves.bufferCode(() => {
+      setDraft(undefined);
+      publish(code);
+    });
+  };
+  const flushDraft = () => {
+    if (draft !== undefined) void saves?.flush().catch(() => {});
+  };
   const [expanded, setExpanded] = useState(false);
   const [copilotOpen, setCopilotOpen] = useState(false);
   const [copilotPrompt, setCopilotPrompt] = useState('');
@@ -152,7 +194,7 @@ export function PythonCodeEditor({
         mode,
       });
       if (res.code) {
-        onChange(res.code);
+        publish(res.code);
         setCopilotPrompt('');
         setCopilotOpen(false);
       }
@@ -164,7 +206,8 @@ export function PythonCodeEditor({
   };
 
   const lineCount = useMemo(() => Math.max(1, value.split('\n').length), [value]);
-  const highlighted = useMemo(() => highlightPython(value), [value]);
+  const highlighted = useMemo(() => highlightChunks(value), [value]);
+  const numbers = useMemo(() => Array.from({ length: lineCount }, (_, i) => i + 1).join('\n'), [lineCount]);
 
   const syncScroll = () => {
     const ta = textareaRef.current;
@@ -195,8 +238,6 @@ export function PythonCodeEditor({
     observer.observe(ta);
     return () => observer.disconnect();
   }, []);
-
-  useLayoutEffect(syncScroll, [value]);
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     const ta = e.currentTarget;
@@ -331,9 +372,7 @@ export function PythonCodeEditor({
 
       <div className="py-editor-body">
         <div ref={gutterRef} className="py-editor-gutter" aria-hidden="true">
-          {Array.from({ length: lineCount }, (_, i) => (
-            <div key={i}>{i + 1}</div>
-          ))}
+          {numbers}
         </div>
 
         <div className="py-editor-stage">
@@ -351,6 +390,7 @@ export function PythonCodeEditor({
             wrap="off"
             aria-label="Python code editor"
             onChange={(e) => onChange(e.target.value)}
+            onBlur={flushDraft}
             onScroll={syncScroll}
             onKeyDown={handleKeyDown}
           />

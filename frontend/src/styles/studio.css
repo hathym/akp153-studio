@@ -974,6 +974,7 @@
   }
 
   .py-editor-gutter {
+    white-space: pre;
     box-sizing: border-box;
     width: 38px;
     flex-shrink: 0;
