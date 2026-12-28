@@ -94,9 +94,9 @@ jobs:
 
           # 1. Verify every ELF binary / shared library requires glibc <= 2.35
           HIGH_GLIBC="$(
-            find "$TMP_TEST/squashfs-root" -type f \( -name '*.so*' -o -executable \) -exec readelf -V --wide {} + 2>/dev/null \
+            { find "$TMP_TEST/squashfs-root" -type f \( -name '*.so*' -o -executable \) -exec readelf -V --wide {} + 2>/dev/null || true; } \
               | grep -oE 'GLIBC_[0-9]+\.[0-9]+(\.[0-9]+)?' \
-              | sort -Vu
+              | sort -Vu || true
           )"
           echo "Detected GLIBC symbol versions:"
           echo "$HIGH_GLIBC" | tail -n 10
