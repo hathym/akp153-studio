@@ -25,13 +25,12 @@ jobs:
     env:
       DEBIAN_FRONTEND: noninteractive
     steps:
-      - name: Install base system & Python 3.11 toolchain (glibc 2.35)
+      - name: Install base system toolchain (glibc 2.35)
         run: |
           apt-get update
           apt-get install -y --no-install-recommends \
             ca-certificates curl git binutils file desktop-file-utils \
-            build-essential patchelf ccache xvfb stalonetray x11-utils \
-            python3.11 python3.11-dev python3.11-venv
+            build-essential patchelf ccache xvfb stalonetray x11-utils
 
       - name: Resolve checkout ref
         id: meta
@@ -48,19 +47,24 @@ jobs:
         with:
           ref: ${{ steps.meta.outputs.ref }}
 
+      - name: Set up uv & Python 3.12
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          python-version: "3.12"
+
       - name: Cache ccache
         uses: actions/cache@v4
         with:
           path: /root/.cache/ccache
-          key: nuitka-ccache-ubuntu2204-${{ runner.arch }}-${{ hashFiles('requirements.txt') }}
+          key: nuitka-ccache-ubuntu2204-${{ runner.arch }}-${{ hashFiles('uv.lock') }}
           restore-keys: |
             nuitka-ccache-ubuntu2204-${{ runner.arch }}-
 
-      - name: Create Python 3.11 venv & install dependencies
-        run: |
-          python3.11 -m venv .venv-linux-ci
-          .venv-linux-ci/bin/python -m pip install --upgrade pip
-          .venv-linux-ci/bin/pip install -r requirements.txt nuitka ordered-set zstandard
+      - name: Create Python 3.12 venv & install dependencies
+        env:
+          UV_PROJECT_ENVIRONMENT: .venv-linux-ci
+        run: uv sync --locked --group build
 
       - name: Run unit & security tests
         run: .venv-linux-ci/bin/python -m unittest discover -s tests -v

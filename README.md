@@ -133,7 +133,7 @@ You can explore the editor without hardware. Open **Profiles > Community** and a
 
 ### Prerequisites (Running from Source)
 - **Windows 10 / 11**, **Linux** (X11 or Wayland), or **macOS** (Apple Silicon & Intel)
-- **Python 3.11+** (tested on Python 3.13)
+- **Python 3.12+** (managed via [uv](https://docs.astral.sh/uv/); tested on Python 3.12 & 3.13)
 - *(Optional, only for frontend development)* **Node.js 22+**
 
 ### Windows Install & Run
@@ -142,11 +142,8 @@ You can explore the editor without hardware. Open **Profiles > Community** and a
 git clone https://github.com/hathym/akp153-studio.git
 cd akp153-studio
 
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-
-python run.py
+uv sync
+uv run python run.py
 ```
 
 Or double-click **`start_studio.bat`** (and run **`stop_studio.bat`** to cleanly stop a running instance). AKP153 Studio opens at `http://127.0.0.1:8765` and places a quick-control icon in the system tray.
@@ -165,16 +162,14 @@ sudo udevadm control --reload-rules && sudo udevadm trigger
 
 *(Replug the deck if it was already connected.)*
 
-2. **Create a virtualenv and launch:**
+2. **Sync dependencies with `uv` and launch:**
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
+uv sync
 
 ./start_studio.sh
 # Or explicitly open in browser:
-python3 run.py --browser
+uv run python run.py --browser
 ```
 
 3. **Optional Linux desktop utilities** (install only what you use):
@@ -194,9 +189,7 @@ python3 run.py --browser
 git clone https://github.com/hathym/akp153-studio.git
 cd akp153-studio
 
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
+uv sync
 
 ./start_studio.sh
 # Or run in browser + menu bar icon mode:

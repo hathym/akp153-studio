@@ -530,7 +530,7 @@ def build_linux_via_wsl(
         f"PY={shlex.quote(wsl_python)}"
         if wsl_python
         else (
-            'for c in ".venv-linux-build/bin/python" ".venv-build/bin/python" "$HOME/.venvs/akp153-build/bin/python" python3.13 python3.12 python3.11 python3; do '
+            'for c in ".venv-linux-build/bin/python" ".venv-build/bin/python" "$HOME/.venvs/akp153-build/bin/python" python3.13 python3.12 python3; do '
             'if command -v "$c" >/dev/null 2>&1 || [ -x "$c" ]; then PY="$c"; break; fi; done'
         )
     )
@@ -568,9 +568,8 @@ def build_linux_via_wsl(
             "WSL Linux build failed.\n"
             "One-time setup inside WSL (Ubuntu/Debian):\n"
             "  sudo apt-get update && sudo apt-get install -y build-essential patchelf\n"
-            "  # Ensure Python 3.11+ venv with requirements + Nuitka:\n"
-            "  python3 -m venv .venv-linux-build\n"
-            "  .venv-linux-build/bin/pip install -r requirements.txt nuitka ordered-set zstandard\n"
+            "  # Ensure Python 3.12+ venv with requirements + Nuitka:\n"
+            "  uv sync --group build\n"
             "Then re-run with: python release.py --version "
             f"{version} --wsl {distro or 'Ubuntu-20.04'}"
         )
