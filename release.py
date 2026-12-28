@@ -661,7 +661,17 @@ def _gh_download_existing_checksums(gh: str, tag: str, repo: str = "") -> str:
 
 def default_release_notes(version: str) -> str:
     changes = ""
-    if version == "1.8.0":
+    if version == "1.8.1":
+        changes = """### Live Deck usability
+
+- Configure local MCP and webhooks in **Settings → Live Deck**. Copy setup snippets for Codex, Claude Code, VS Code or other Streamable HTTP clients.
+- Run separate checks for authentication, initialization, tool discovery and notification delivery. Manage independent persistent tokens with rotation, revocation and permissions.
+- Try notifications, webhook responses, animated progress and agent approvals in the built-in simulators. Reopen the guided practice from Settings at any time.
+- Preview all 18 Canvas tiles, customize panel layout and animation, and save or duplicate dashboard presets. Generate a draft with your configured AI provider and start it when you are ready.
+- Selected tabs use solid fills throughout the Studio interface.
+
+"""
+    elif version == "1.8.0":
         changes = """### Live Deck
 
 - Queue actionable notifications from Python or local webhooks.

@@ -1,3 +1,4 @@
+import asyncio
 import json
 import tempfile
 import time
@@ -7,11 +8,12 @@ from pathlib import Path
 from unittest.mock import patch
 
 from starlette.applications import Starlette
+from starlette.requests import Request
 from starlette.testclient import TestClient
 
 from backend.engine import StudioEngine
 from backend.live_api import live_routes
-from backend.server import LanSecurityMiddleware, _redact_state_for_lan
+from backend.server import LanSecurityMiddleware, _redact_state_for_lan, api_export_config
 
 
 class LiveTests(unittest.TestCase):
@@ -131,6 +133,94 @@ class LiveTests(unittest.TestCase):
         self.assertEqual(ping.status_code, 200)
         self.assertEqual(ping.json()["result"], {})
 
+    def test_persistent_tokens_rotation_permissions_and_export_redaction(self):
+        mcp = self.access("mcp")
+        webhook = self.access("webhook")
+        path = "/api/live/webhook"
+        self.client.post("/api/live", json={"op": "permissions", "source": "webhook", "scopes": ["choices"]})
+        document = (self.engine.data_dir / "live-deck.json").read_text()
+        for headers in (mcp, webhook):
+            token = headers["Authorization"].removeprefix("Bearer ")
+            self.assertNotIn(token, document)
+            self.assertNotIn(token, self.client.get("/api/live").text)
+            self.assertNotIn(token, json.dumps(self.engine.get_full_state()))
+        with patch("backend.server.engine", self.engine):
+            export = asyncio.run(api_export_config(Request({
+                "type": "http", "query_string": b"include_secrets=1",
+            })))
+        self.assertNotIn(b'"tokens"', export.body)
+        self.assertNotIn(webhook["Authorization"].removeprefix("Bearer ").encode(), export.body)
+        restarted = StudioEngine(self.engine.data_dir)
+        with TestClient(Starlette(routes=live_routes(restarted))) as client:
+            self.assertEqual(client.post(path, headers=webhook, json={"title": "Plain"}).status_code, 403)
+            self.assertEqual(client.post(path, headers=webhook, json={"title": "Pick", "choices": ["OK"]}).status_code, 200)
+            self.assertEqual(client.get(path, headers=webhook).status_code, 405)
+            newer = client.post("/api/live", json={"op": "access", "source": "webhook", "enable": True}).json()["token"]
+            self.assertFalse(restarted.live.queue)
+            self.assertEqual(client.post(path, headers=webhook, json={}).status_code, 401)
+            new_headers = {"Authorization": f"Bearer {newer}"}
+            self.assertEqual(client.post(path, headers=new_headers, json={"title": "Plain"}).status_code, 403)
+            self.assertEqual(client.post(path, headers=new_headers, json={"title": "Pick", "choices": ["OK"]}).status_code, 200)
+            client.post("/api/live", json={"op": "access", "source": "webhook", "enable": False})
+        final = StudioEngine(self.engine.data_dir)
+        self.assertEqual(final.live.snapshot()["enabled"], ["mcp"])
+        self.assertFalse(final.live.queue)
+
+    def test_diagnostics_and_webhook_simulator_do_not_touch_deck(self):
+        manage = "/api/live"
+        def send(op, **payload):
+            res = self.client.post(manage, json={"op": op, **payload})
+            self.assertEqual(res.status_code, 200)
+            return res.json()
+
+        self.assertEqual(send("diagnose")["results"][0]["status"], "failed")
+        self.assertEqual([r["status"] for r in send("diagnose", practice=True)["results"]], ["passed"] * 4)
+        headers = self.access("mcp")
+        token = headers["Authorization"].split()[1]
+        self.assertEqual([r["status"] for r in send("diagnose", token=token)["results"]], ["passed"] * 4)
+        self.assertEqual(send("diagnose", token="wrong")["results"][0]["status"], "failed")
+        send("permissions", source="mcp", scopes=["progress"])
+        self.assertEqual([r["status"] for r in send("diagnose")["results"]], ["passed"] * 3 + ["failed"])
+
+        current = self.live.post("Real deck")
+        before = self.engine.get_full_state()["previews"]
+        missing = send("webhook-test", payload="{")
+        self.assertEqual(missing["status"], 400)
+        posted = send("webhook-test", payload=json.dumps({"title": "Choose", "choices": ["Go", "Wait"]}))
+        self.assertEqual(posted["status"], 200)
+        uid = posted["item"]["id"]
+        self.assertEqual(send("webhook-answer", id=uid, key=12)["answer"], "Go")
+        self.assertEqual(send("webhook-test", payload=json.dumps({"id": uid}))["body"]["answer"], "Go")
+        self.assertEqual(self.live.queue[0]["id"], current)
+        self.assertEqual(self.engine.get_full_state()["previews"], before)
+        self.assertNotIn("mcp", self.live.snapshot()["last_seen"])
+        with TestClient(self.app, client=("192.168.1.4", 1000)) as lan:
+            with patch("backend.server._valid_companion_token", return_value=True):
+                self.assertEqual(lan.get(manage).status_code, 403)
+                self.assertEqual(lan.post(manage, json={"op": "diagnose", "practice": True}).status_code, 403)
+
+    def test_canvas_preset_crud_walkthrough_and_preview_safety(self):
+        spec = {"title": "Operations", "color": "#fedcba", "background": "#012345",
+                "panels": ["Clock", "RAM", "CPU"], "layout": "top", "animation": "pulse"}
+        path = "/api/live"
+        saved = self.client.post(path, json={"op": "save-preset", "spec": spec}).json()
+        uid = saved["preset_id"]
+        copy = self.client.post(path, json={"op": "save-preset", "spec": dict(spec, title="Copy")}).json()
+        self.assertNotEqual(uid, copy["preset_id"])
+        self.assertFalse(self.live.frames)
+        self.assertEqual(self.client.post(path, json={"op": "save-preset", "spec": dict(spec, layout=[])}).status_code, 400)
+        edited = self.client.post(path, json={"op": "save-preset", "id": uid, "spec": dict(spec, animation="still")}).json()
+        self.assertEqual(edited["presets"][uid]["animation"], "still")
+        self.client.post(path, json={"op": "delete-preset", "id": copy["preset_id"]})
+        self.client.post(path, json={"op": "walkthrough"})
+        restarted = StudioEngine(self.engine.data_dir).live
+        self.assertEqual(restarted.snapshot()["presets"], {uid: dict(spec, animation="still")})
+        self.assertTrue(restarted.snapshot()["walkthrough"])
+        self.assertFalse(restarted.frames)
+        self.assertEqual(self.client.post(path, json={"op": "canvas", "spec": spec}).status_code, 200)
+        self.assertEqual(self.live.queue[0]["layout"], "top")
+        self.assertEqual(len(self.live.frames), 18)
+
     def test_tick_rate_and_python_action_source(self):
         from backend.actions import execute_action
 
@@ -161,3 +251,9 @@ class LiveTests(unittest.TestCase):
         )
         self.assertEqual(out, "pending")
         self.assertEqual(self.live.queue[0]["source"], "python")
+
+    def test_notification_border_does_not_fill_tiles(self):
+        self.live.post("Tests passed", source="mcp")
+        center_tile = self.live.frames[7]
+        self.assertEqual(center_tile.getpixel((10, 10)), (9, 19, 36))
+        self.assertNotEqual(self.live.frames[0].getpixel((0, 0)), (9, 19, 36))

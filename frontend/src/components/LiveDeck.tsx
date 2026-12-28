@@ -1,140 +1,198 @@
-import { useEffect, useState } from 'react';
-import { Button, Dialog } from '@mercuryui/ui';
+import { useEffect, useRef, useState } from 'react';
+import { Button, Dialog, IconButton, Tooltip } from '@mercuryui/ui';
+import { ArrowRight, Bell, CircleHelp, FlaskConical, LayoutGrid, Settings, X } from 'lucide-react';
+import { liveRequest, type LiveItem, type LiveSnapshot } from '../liveDeck';
+import { LiveCanvas } from './LiveCanvas';
+import { LiveGuide, LiveLab, type LabMode } from './LiveLab';
 
-interface Item {
-  id: string; title: string; source: string; choices?: string[]; progress?: number;
-  paused?: boolean; status?: string; answer?: string; time?: number;
-}
-interface Snapshot { queue: Item[]; history: Item[]; enabled: string[]; prompts: boolean }
-const initial = { title: 'Focus', color: '#46e5bb', panels: ['Clock', 'Counter', 'Timer'] };
-
-async function request(body?: object) {
-  const res = await fetch('/api/live', body ? {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-  } : {});
-  if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || 'Live Deck unavailable');
-  return res.json();
-}
+export type LiveTab = 'inbox' | 'canvas' | 'lab' | 'guide';
+export type LiveDestination = { tab: LiveTab; lab?: LabMode };
 
 export function pressLiveKey(id: string, key: number) {
-  return request({ op: 'press', id, key });
+  return liveRequest({ op: 'press', id, key });
 }
 
-export function LiveDeck({ close }: { close: () => void }) {
-  const [tab, select] = useState('Inbox');
-  const [data, set] = useState<Snapshot>({ queue: [], history: [], enabled: [], prompts: false });
+const tabs = [
+  { id: 'inbox', title: 'Inbox', icon: Bell },
+  { id: 'canvas', title: 'Canvas', icon: LayoutGrid },
+  { id: 'lab', title: 'Simulators', icon: FlaskConical },
+] as const;
+
+const sources: Record<string, string> = {
+  canvas: 'Canvas',
+  mcp: 'MCP',
+  python: 'Python',
+  studio: 'Studio',
+  webhook: 'Webhook',
+};
+
+function sourceName(item: LiveItem) {
+  return sources[item.source] ?? item.source;
+}
+
+function DisplayList({ items, history = false }: { items: LiveItem[]; history?: boolean }) {
+  return <ul className="live-display-list" aria-label={history ? 'Notification history' : 'Pending displays'}>
+    {items.map(item => <li key={item.id}>
+      <div><strong>{item.title}</strong><small>{sourceName(item)}</small></div>
+      {history && <div className="live-display-result">
+        <span>{item.answer || item.status}</span>
+        {item.time !== undefined && <time dateTime={new Date(item.time * 1000).toISOString()}>
+          {new Date(item.time * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+        </time>}
+      </div>}
+    </li>)}
+  </ul>;
+}
+
+export function LiveDeck({ close, initial, openSettings }: {
+  close: () => void;
+  initial: LiveDestination;
+  openSettings: () => void;
+}) {
+  const [tab, select] = useState<LiveTab>(initial.tab);
+  const [canvasOpened, setCanvasOpened] = useState(initial.tab === 'canvas');
+  const [mode, setMode] = useState<LabMode>(initial.lab ?? 'notification');
+  const [data, setData] = useState<LiveSnapshot>();
   const [error, fail] = useState('');
+  const [connectionError, setConnectionError] = useState('');
   const [busy, wait] = useState(false);
-  const [secrets, reveal] = useState<Record<string, string>>({});
-  const [copied, setCopied] = useState('');
-  const [prompt, describe] = useState('');
-  const [spec, design] = useState(initial);
+  const [allHistory, showAllHistory] = useState(false);
+  const guideReturn = useRef<LiveTab>('inbox');
+  const viewBody = useRef<HTMLDivElement>(null);
+  const snapshotRevision = useRef(0);
+
+  useEffect(() => {
+    viewBody.current?.scrollTo(0, 0);
+  }, [tab]);
+
   useEffect(() => {
     let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
     async function poll() {
+      const revision = snapshotRevision.current;
       try {
-        const next = await request();
-        if (!stopped) { set(next); fail(''); }
-      } catch (e) { if (!stopped) fail((e as Error).message); }
+        const next = await liveRequest<LiveSnapshot>();
+        if (stopped) return;
+        if (revision === snapshotRevision.current) setData(next);
+        setConnectionError('');
+      } catch (e) {
+        if (!stopped) setConnectionError((e as Error).message);
+      } finally {
+        if (!stopped) timer = setTimeout(poll, 1200);
+      }
     }
-    if (!busy) void poll();
-    const timer = window.setInterval(() => { if (!busy) void poll(); }, 900);
-    return () => { stopped = true; clearInterval(timer); };
-  }, [busy]);
+    void poll();
+    return () => { stopped = true; clearTimeout(timer); };
+  }, []);
 
+  function update(snapshot: LiveSnapshot) {
+    snapshotRevision.current += 1;
+    setData(previous => ({ ...previous, ...snapshot }));
+  }
   async function run(op: string, args: Record<string, unknown> = {}) {
     wait(true);
     fail('');
     try {
-      const result = await request({ op, ...args });
-      if (op === 'generate') design(result);
-      else if (op === 'access') {
-        const src = String(args.source);
-        reveal(prev => ({ ...prev, [src]: result.token || '' }));
-      } else set(result);
-      if (op === 'canvas') select('Inbox');
-    } catch (e) { fail((e as Error).message); }
-    finally { wait(false); }
+      update(await liveRequest<LiveSnapshot>({ op, ...args }));
+      if (op === 'walkthrough') select(guideReturn.current);
+      if (op === 'clear') showAllHistory(false);
+    } catch (e) {
+      fail((e as Error).message);
+    } finally { wait(false); }
   }
-  async function copyToken(source: string, token: string) {
-    try {
-      await navigator.clipboard.writeText(token);
-      setCopied(source);
-      window.setTimeout(() => setCopied(prev => (prev === source ? '' : prev)), 1500);
-    } catch { fail('Copy failed — select and copy the token manually.'); }
+  function changeTab(next: LiveTab) {
+    if (next === 'guide' && tab !== 'guide') guideReturn.current = tab;
+    if (next === 'canvas') setCanvasOpened(true);
+    select(next);
+    fail('');
   }
-  const [active, ...queue] = data.queue;
-  const canvas = active?.source === 'canvas';
-  const actions = canvas ? ['−1', '+1', active?.paused ? 'Resume' : 'Pause', 'Reset'] : active?.choices || [];
-  return <Dialog.Root open onOpenChange={v => { if (!v) close(); }}>
+
+  const [active, ...queue] = data?.queue || [];
+  const history = data?.history ?? [];
+  const isCanvas = active?.source === 'canvas';
+  const actions = isCanvas ? ['-1', '+1', active.paused ? 'Resume' : 'Pause', 'Reset'] : active?.choices || [];
+  const guiding = tab === 'guide';
+
+  function trySimulator() {
+    setMode('notification');
+    changeTab('lab');
+  }
+
+  return <Dialog.Root open onOpenChange={open => { if (!open) close(); }}>
     <Dialog.Portal>
       <Dialog.Backdrop />
-      <Dialog.Popup className="studio-dialog-popup key-finder live-deck">
-        <Dialog.Title>Live Deck</Dialog.Title>
-        <Dialog.Description>Temporary displays take over the keys until dismissed. Your profile stays intact.</Dialog.Description>
-        <div className="live-row">{['Inbox', 'Canvas', 'Connections'].map(t =>
-          <Button key={t} variant="neutral" aria-pressed={tab === t} onClick={() => { select(t); fail(''); }}>{t}</Button>)}</div>
-        {tab === 'Inbox' && <>
-          <section>
-            {active ? <>
-              <small>{active.source.toUpperCase()} · ON DECK</small>
-              <strong>{active.title}</strong>
-              {active.progress !== undefined && <label>Progress {active.progress}% <progress value={active.progress} max={100}/></label>}
-              <div className="live-row">{[...actions, canvas ? 'Exit' : 'Dismiss'].map((name, i) =>
-                <Button key={i} disabled={busy} onClick={() => run('press', { id: active.id, key: i === actions.length ? 16 : 12+i })}>{name}</Button>)}</div>
-            </> : <strong>No pending notifications</strong>}
-            {queue.map(q => <span key={q.id}>Waiting · {q.source} · {q.title}</span>)}
-          </section>
-          <div className="studio-inline-row-between">
-            <Button disabled={busy} onClick={() => run('demo')}>Try a notification</Button>
-            <Button variant="neutral" disabled={busy || !data.history.length} onClick={() => run('clear')}>Clear history</Button>
+      <Dialog.Popup className="studio-dialog-popup live-deck" data-view={tab}>
+        <header className="live-deck-heading">
+          <Dialog.Title>{guiding ? 'Live Deck walkthrough' : 'Live Deck'}</Dialog.Title>
+          <Dialog.Description className="live-sr-only">
+            {guiding ? 'Practice using Live Deck in five steps.' : 'View incoming displays, design a Canvas or practice with a simulator.'}
+          </Dialog.Description>
+          {!guiding && <nav className="live-tabs live-main-tabs" aria-label="Live Deck views">{tabs.map(({ id, title, icon: Icon }) =>
+            <button type="button" key={id} aria-pressed={tab === id} onClick={() => changeTab(id)}>
+              <Icon size={15} />{title}
+            </button>)}</nav>}
+          <div className="live-header-actions">
+            {!guiding && <>
+              <Tooltip content="Walkthrough"><IconButton size="sm" variant="ghost" aria-label="Walkthrough"
+                onClick={() => changeTab('guide')}><CircleHelp size={17} /></IconButton></Tooltip>
+              <Tooltip content="Live Deck settings"><IconButton size="sm" variant="ghost" aria-label="Live Deck settings"
+                onClick={openSettings}><Settings size={17} /></IconButton></Tooltip>
+            </>}
+            <IconButton size="sm" variant="ghost" aria-label={guiding ? 'Back to Live Deck' : 'Close Live Deck'}
+              onClick={guiding ? () => changeTab(guideReturn.current) : close}><X size={17} /></IconButton>
           </div>
-          {data.history.map(h => <div key={h.id}><small>{new Date(h.time! * 1000).toLocaleTimeString()} · {h.source} · {h.answer || h.status}</small><div>{h.title}</div></div>)}
-        </>}
-        {tab === 'Canvas' && <>
-          <section>
-            <div className="live-row">
-              <input aria-label="Canvas title" type="search" maxLength={24} value={spec.title} onChange={e => design({ ...spec, title: e.target.value })}/>
-              <input aria-label="Accent" type="color" value={spec.color} onChange={e => design({ ...spec, color: e.target.value })}/>
-            </div>
-            <div className="live-row">{spec.panels.map((value, i) =>
-              <select key={i} value={value} aria-label={'Panel ' + (i+1)} onChange={e => design({ ...spec, panels: spec.panels.map((v,j) => i === j ? e.target.value : v) })}>
-                {['Clock', 'Timer', 'Counter', 'CPU', 'RAM'].map(p => <option key={p}>{p}</option>)}
-              </select>)}</div>
-            <small>Bottom row controls the counter, timer and animation. Reset clears the timer and counter.</small>
-            <Button disabled={busy || !spec.title.trim()} onClick={() => run('canvas', { spec })}>Start dashboard</Button>
-          </section>
-          <label htmlFor="canvas-ai">Design with your configured AI provider</label>
-          <div className="live-row">
-            <input id="canvas-ai" type="search" value={prompt} placeholder="A purple build monitor" onChange={e => describe(e.target.value)}/>
-            <Button disabled={busy || !prompt.trim()} onClick={() => run('generate', { prompt })}>Generate</Button>
-          </div>
-        </>}
-        {tab === 'Connections' && <>
-          <small>Local access only. Tokens expire on restart. Copy each token before closing this window.</small>
-          {['mcp', 'webhook'].map(source => {
-            const enabled = data.enabled.includes(source);
-            const url = window.location.origin + '/api/live/' + source;
-            return <section key={source}>
-              <div className="studio-inline-row-between">
-                <strong>{source === 'mcp' ? 'MCP server' : 'Incoming webhook'}</strong>
-                <Button disabled={busy} onClick={() => run('access', { source, enable: !enabled })}>{enabled ? 'Revoke' : 'Enable'}</Button>
+        </header>
+        <div className="live-view-body" ref={viewBody}>
+          {connectionError && <p className="live-error" role="alert">{connectionError}</p>}
+          {tab === 'inbox' && <div className="live-inbox">
+            {active ? <section className="live-current" aria-label="Current display">
+              <div className="live-current-label"><span />On deck <small>{sourceName(active)}</small></div>
+              <h2>{active.title}</h2>
+              {active.progress !== undefined && <label className="live-field">
+                {'Progress ' + active.progress + '%'}<progress value={active.progress} max={100} />
+              </label>}
+              <div className="live-row">
+                {actions.map((name, index) => <Button key={index} size="sm" variant="neutral" disabled={busy}
+                  onClick={() => void run('press', { id: active.id, key: 12 + index })}>{name}</Button>)}
+                <Button size="sm" variant="ghost" disabled={busy}
+                  onClick={() => void run('press', { id: active.id, key: 16 })}>{isCanvas ? 'Exit dashboard' : 'Dismiss'}</Button>
               </div>
-              <code>{url}</code>
-              <small>{source === 'mcp' ? 'Agents can display messages and progress.' : 'Send messages, choices or progress and retrieve replies.'} Use a Bearer token.</small>
-              {enabled && secrets[source] && <div className="live-row">
-                <input aria-label="Session token" readOnly value={secrets[source]} onFocus={e => e.target.select()}/>
-                <Button variant="neutral" onClick={() => void copyToken(source, secrets[source])}>
-                  {copied === source ? 'Copied' : 'Copy'}
-                </Button>
+            </section> : <section className="live-inbox-empty">
+              <Bell size={24} strokeWidth={1.6} aria-hidden="true" />
+              <h2>{data ? 'Nothing on deck' : 'Loading inbox'}</h2>
+              {data && <p className="live-muted">New notifications, progress and agent prompts will appear here.</p>}
+              {data && <div className="live-row live-empty-actions">
+                {data.walkthrough ? <Button size="sm" variant="neutral" onClick={trySimulator}>Try in simulator</Button>
+                  : <Button size="sm" variant="primary" rightIcon={<ArrowRight size={14} />}
+                    onClick={() => changeTab('guide')}>Take the walkthrough</Button>}
+                <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run('demo')}>Send sample to deck</Button>
               </div>}
-              {enabled && source === 'mcp' && <label><input type="checkbox" checked={data.prompts} disabled={busy}
-                onChange={e => run('prompts', { enable: e.target.checked })}/> Allow agents to ask questions and read answers</label>}
-            </section>;
-          })}
-        </>}
-        {error && <span role="alert">{error}</span>}
-        <Button variant="neutral" onClick={close}>Close</Button>
+            </section>}
+            {queue.length > 0 && <section className="live-inbox-section">
+              <h3>Up next <span>{queue.length}</span></h3>
+              <DisplayList items={queue} />
+            </section>}
+            {history.length > 0 && <section className="live-inbox-section">
+              <div className="live-section-head">
+                <h3>Recent activity</h3>
+                <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run('clear')}>Clear history</Button>
+              </div>
+              <DisplayList items={allHistory ? history : history.slice(0, 5)} history />
+              {history.length > 5 && <div><Button size="sm" variant="ghost" onClick={() => showAllHistory(!allHistory)}>
+                {allHistory ? 'Show less' : 'Show all ' + history.length}</Button></div>}
+            </section>}
+            {active && <div className="live-inbox-footer">
+              <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run('demo')}>Send sample to deck</Button>
+            </div>}
+          </div>}
+          {canvasOpened && <div hidden={tab !== 'canvas'}>
+            <LiveCanvas presets={data?.presets || {}} onState={update} onStart={() => select('inbox')} telemetry={data?.telemetry} visible={tab === 'canvas'} />
+          </div>}
+          {tab === 'lab' && <LiveLab mode={mode} onMode={setMode} />}
+          {guiding && <LiveGuide onStepChange={() => viewBody.current?.scrollTo(0, 0)}
+            busy={busy} onFinish={() => void run('walkthrough')} />}
+          {error && <p className="live-error" role="alert">{error}</p>}
+        </div>
       </Dialog.Popup>
     </Dialog.Portal>
   </Dialog.Root>;

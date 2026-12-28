@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Bell,
   Box,
   Cpu,
   Download,
@@ -29,7 +30,6 @@ import {
   FileUpload,
   FormField,
   Input,
-  LiquidTabs,
   NumberField,
   SegmentedControl,
   Select,
@@ -55,8 +55,18 @@ import type {
   StudioConfig,
 } from '../types/studio';
 import { PluginManagerPanel } from './PluginManagerPanel';
+import { LiveDeckSettings } from './LiveDeckSettings';
 
-export type SettingsTab = 'general' | 'ai' | 'integrations' | 'plugins' | 'appearance';
+export type SettingsTab = 'general' | 'ai' | 'integrations' | 'live-deck' | 'plugins' | 'appearance';
+
+const settingsSections = [
+  { value: 'general', label: 'General', icon: Cpu },
+  { value: 'ai', label: 'AI / LLM', icon: Sparkles },
+  { value: 'integrations', label: 'Integrations', icon: Plug },
+  { value: 'live-deck', label: 'Live Deck', icon: Bell },
+  { value: 'plugins', label: 'Plugins', icon: Puzzle },
+  { value: 'appearance', label: 'Appearance', icon: Palette },
+] as const;
 
 function isValidHttpUrl(raw: string): boolean {
   const s = raw.trim();
@@ -119,6 +129,9 @@ function LlmProviderIcon({ id, size = 15 }: { id: string; size?: number }) {
 
 interface SettingsDialogProps {
   onDiagnostics?: () => void;
+  onLiveGuide?: () => void;
+  onLiveLab?: (mode: 'notification' | 'webhook') => void;
+  onLiveCanvas?: () => void;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   initialTab?: SettingsTab;
@@ -145,6 +158,9 @@ interface SettingsDialogProps {
 
 export function SettingsDialog({
   onDiagnostics,
+  onLiveGuide,
+  onLiveLab,
+  onLiveCanvas,
   open,
   onOpenChange,
   initialTab = 'general',
@@ -359,28 +375,19 @@ export function SettingsDialog({
       <Dialog.Portal>
         <Dialog.Backdrop />
         <Dialog.Popup className="studio-dialog-popup studio-settings-popup">
-          <Dialog.Title>Studio Settings &amp; Integrations</Dialog.Title>
-          <Dialog.Description>
-            Configure AKP153 hardware, OpenAI-compatible AI, OBS &amp; wireless companion, and appearance.
-          </Dialog.Description>
+          <Dialog.Title>Studio Settings</Dialog.Title>
+          <Dialog.Description>Manage hardware, Live Deck, integrations and appearance.</Dialog.Description>
 
-          <div className="studio-settings-tabs-wrap">
-            <LiquidTabs
-              aria-label="Settings sections"
-              className="studio-settings-tabs"
-              value={activeTab}
-              onValueChange={(val) => setActiveTab(val as SettingsTab)}
-              options={[
-                { value: 'general', label: 'General', icon: <Cpu size={14} /> },
-                { value: 'ai', label: 'AI / LLM', icon: <Sparkles size={14} /> },
-                { value: 'integrations', label: 'Integrations', icon: <Plug size={14} /> },
-                { value: 'plugins', label: 'Plugins', icon: <Puzzle size={14} /> },
-                { value: 'appearance', label: 'Appearance', icon: <Palette size={14} /> },
-              ]}
-            />
-          </div>
-
-          <div className="params-stack studio-settings-body">
+          <div className="studio-settings-layout">
+            <nav className="studio-settings-tabs live-tabs" aria-label="Settings sections">
+              {settingsSections.map(({ value, label, icon: Icon }) => <button key={value} type="button"
+                aria-current={activeTab === value ? 'page' : undefined} onClick={() => setActiveTab(value)}>
+                <Icon size={16} />{label}
+              </button>)}
+            </nav>
+          <div key={activeTab} className="params-stack studio-settings-body">
+            {activeTab === 'live-deck' && open &&
+              <LiveDeckSettings onOpenGuide={onLiveGuide} onOpenLab={onLiveLab} onOpenCanvas={onLiveCanvas} />}
             {activeTab === 'general' && (
               <>
                 {onDiagnostics && (
@@ -1094,6 +1101,7 @@ export function SettingsDialog({
             )}
           </div>
 
+          </div>
           <Dialog.Actions>
             <Dialog.Close render={<Button variant="accent">Done</Button>} />
           </Dialog.Actions>

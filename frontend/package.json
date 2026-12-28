@@ -1,12 +1,12 @@
 {
   "name": "akp153-studio-frontend",
   "private": true,
-  "version": "1.8.0",
+  "version": "1.8.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "test": "node --experimental-strip-types --test tests/slotSaves.test.mjs tests/gallery.test.mjs tests/keyFinder.test.mjs",
+    "test": "node --experimental-strip-types --test tests/slotSaves.test.mjs tests/gallery.test.mjs tests/keyFinder.test.mjs tests/liveDeck.test.mjs",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview"
   },

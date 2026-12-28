@@ -13,7 +13,7 @@ import { SlotInspector } from './components/SlotInspector';
 import { CodeEditContext } from './components/PythonCodeEditor';
 import { ResizableInspector } from './components/ResizableInspector';
 import { BulkEdit } from './components/BulkEdit';
-import { LiveDeck, pressLiveKey } from './components/LiveDeck';
+import { LiveDeck, pressLiveKey, type LiveDestination } from './components/LiveDeck';
 import { KeyFinder } from './components/KeyFinder';
 import { StudioCommandPalette } from './components/StudioCommandPalette';
 import { SupportCenter, type SupportView } from './components/SupportCenter';
@@ -80,7 +80,11 @@ export function App() {
     }
   }, [bulkTarget, state, notify]);
 
-  const [liveOpen, setLiveOpen] = useState(false);
+  const [liveOpen, setLiveOpen] = useState<LiveDestination>();
+  const openLive = (destination: LiveDestination) => {
+    setSettingsOpen(false);
+    setLiveOpen(destination);
+  };
   const [finderOpen, setFinderOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
@@ -567,7 +571,7 @@ export function App() {
           setSettingsTab('general');
           setSettingsOpen(true);
         }}
-        onLiveDeck={state.meta?.local_admin ? () => setLiveOpen(true) : undefined}
+        onLiveDeck={state.meta?.local_admin ? () => openLive({ tab: 'inbox' }) : undefined}
         onFindKeys={() => setFinderOpen(true)}
         onOpenCommand={() => setCommandOpen(true)}
         canUndo={undoStack.length > 0}
@@ -616,7 +620,7 @@ export function App() {
           />
 
           {state.live_display ? <div className="live-stage">
-            <button type="button" onClick={() => setLiveOpen(true)}>Live Deck · Open inbox</button>
+            <button type="button" onClick={() => openLive({ tab: 'inbox' })}>Live Deck · Open inbox</button>
             <div className="live-grid">{Array.from({ length: 18 }, (_, key) =>
               key >= 12 && key <= 16 ? (
                 <button key={key} type="button" aria-label={'Live key ' + (key + 1)}
@@ -776,6 +780,9 @@ export function App() {
       />
 
       <SettingsDialog
+        onLiveGuide={() => openLive({ tab: 'guide' })}
+        onLiveLab={lab => openLive({ tab: 'lab', lab })}
+        onLiveCanvas={() => openLive({ tab: 'canvas' })}
         onDiagnostics={state.meta?.local_admin ? () => {
           setSettingsOpen(false);
           setSupportView('health');
@@ -804,7 +811,11 @@ export function App() {
           await creatorChange(() => studioApi.bulkEdit(bulkTarget, keys, style, source));
           notify(`Updated ${keys.length} keys`);
         }} />}
-      {liveOpen && <LiveDeck close={() => setLiveOpen(false)} />}
+      {liveOpen && <LiveDeck initial={liveOpen} close={() => setLiveOpen(undefined)} openSettings={() => {
+        setLiveOpen(undefined);
+        setSettingsTab('live-deck');
+        setSettingsOpen(true);
+      }} />}
       {finderOpen && <KeyFinder profiles={state.config.profiles} active={activeProfile.id}
         actions={state.meta?.action_types || []} locate={locateKey} close={() => setFinderOpen(false)} />}
       <StudioCommandPalette

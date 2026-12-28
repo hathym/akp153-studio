@@ -125,11 +125,11 @@ Base URL: `http://127.0.0.1:8765` (localhost-only unless explicitly listed in th
 | `POST` | `/api/brightness` | Set hardware brightness (`{"value": 80}`). |
 | `POST` | `/api/sleep` | Toggle or set sleep state (`{"sleep": true \| false}` or empty body to toggle). |
 
-### Live Deck (1.8.0, localhost only)
+### Live Deck (1.8.1, localhost only)
 
 | Method | Route | Request and response |
 | --- | --- | --- |
-| GET | `/api/live` | Read the queue, recent history, enabled integrations and MCP question setting. Tokens are omitted. |
+| GET | `/api/live` | Read the queue, recent history, enabled integrations, permissions, preset definitions, last authenticated requests, endpoint, preview telemetry and walkthrough status. |
 | POST | `/api/live` | Studio controls. Send JSON with an `op` from the table below. |
 | POST | `/api/live/webhook` | Use the webhook bearer token. Post a message or poll with its ID. [Example](live-deck.md#local-webhook) |
 | POST | `/api/live/mcp` | Use the MCP bearer token. Stateless JSON-RPC over HTTP with JSON responses. [Tool arguments](live-deck.md#mcp-agent) |
@@ -138,12 +138,16 @@ Base URL: `http://127.0.0.1:8765` (localhost-only unless explicitly listed in th
 | --- | --- |
 | `demo` / `clear` | None. Try a sample alert or clear completed history. |
 | `press` | Active display `id` and zero-based `key`. Choices occupy 12–15 and 16 dismisses. Stale IDs are rejected. |
-| `canvas` | `spec` with title, hex color and three panel names. [Available panels](live-deck.md#canvas) |
+| `canvas` | `spec` with title, hex `color` and `background`, three `panels`, `layout` (`center` or `top`) and `animation` (`wave`, `pulse` or `still`). Existing title/color/panel-only specs use defaults. [Available panels](live-deck.md#canvas) |
 | `generate` | `prompt` for the configured AI provider. Returns a proposed Canvas specification for review. |
-| `access` | `source` (mcp or webhook) and boolean `enable`. Enabling issues a new token and invalidates the previous one. |
-| `prompts` | Boolean `enable`. Requires MCP access. Disabling closes outstanding MCP questions. |
+| `save-preset` / `delete-preset` | Save with `spec` and an optional existing `id`. Omit the ID to create a preset. Delete with `id`. |
+| `access` | `source` (`mcp` or `webhook`) and boolean `enable`. Enabling issues a new token with a single response and invalidates the previous one. Disabling revokes it. |
+| `permissions` | `source` and `scopes` array drawn from `notifications`, `progress` and `choices`. The legacy `prompts` operation still toggles MCP choices. |
+| `diagnose` | Optional MCP `token`. Returns ordered results for authentication, initialization, tool discovery and notification delivery. Uses an isolated renderer. |
+| `webhook-test` / `webhook-answer` | Test with a raw JSON `payload` string. Answer a test display with `id` and `key`. |
+| `walkthrough` | Records that the walkthrough has been skipped or completed. |
 
-Request bodies are limited to 16 KiB. See [delivery limits and priority](live-deck.md#delivery-and-limits).
+Request bodies are limited to 16 KiB. Integration endpoints return HTTP 401 for a missing or invalid token. A webhook denied by its permissions returns HTTP 403. MCP reports a tool permission error in the JSON-RPC result. Local Live Deck preferences and credential verifiers are stored separately from profile and configuration exports. [Delivery limits and priority](live-deck.md#delivery-and-limits)
 
 ### Workflow state (localhost only)
 

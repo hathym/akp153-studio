@@ -6,20 +6,20 @@ Turn an **Ajazz AKP153, AKP153E, AKP153R or Mirabox HSV293** into a control pane
 
 ![Studio workspace showing the deck, key editor and live widgets](docs/screenshots/studio-main.png)
 
-## Live Deck in the 1.8.0 source build
+## Live Deck in the 1.8.1 source build
 
 A build finishes while you're working. Your shortcuts briefly turn into a question on the deck. Press **Review** or **Later** to send your answer back to the integration. The previous layout returns automatically.
 
-**Try it without hardware.** [Run Studio from source](#quick-start), open the bell beside **Find keys** and select **Try a notification**. Answer on the virtual deck or in **Inbox**.
+**Try it without hardware.** [Run Studio from source](#quick-start) and open the bell beside **Find keys**. Follow the walkthrough or open **Simulators** to try an alert, a webhook request, animated progress or an agent approval.
 
 | What you want to do | Where to start |
 | --- | --- |
-| Let a coding agent show progress and ask which tests to run | [Connect a local MCP client](docs/live-deck.md#mcp-agent) |
+| Connect Codex, Claude Code or VS Code | [Copy the client configuration and run the connection test](docs/live-deck.md#mcp-agent) |
 | Send a build alert and read the reply | [Local webhook](docs/live-deck.md#local-webhook) or [Python action](docs/live-deck.md#studio-python-action) |
-| Put a clock, timer and counter across the keys | [Design a Canvas](docs/live-deck.md#canvas) manually or with your AI provider |
+| Put a clock, timer and counter across the keys | [Design a Canvas](docs/live-deck.md#canvas), preview all 18 keys and save a preset |
 | Keep a shortcut visible with a timer or gauge on top | [Layer widgets on a button](docs/widgets-reference.md#button-widgets) |
 
-MCP and webhook access are off by default. Each uses a separate session token. Agent questions require a second opt-in. The [latest published downloads](https://github.com/hathym/akp153-studio/releases/latest) may trail the source build.
+**Settings → Live Deck** shows connection status, diagnostics, permissions and client setup. MCP and webhook access start disabled. Their separate tokens survive restarts and can be regenerated or revoked. MCP choices require permission. The [latest published downloads](https://github.com/hathym/akp153-studio/releases/latest) may trail the source build.
 
 <details>
 <summary>Earlier releases</summary>
@@ -260,8 +260,8 @@ python build_exe.py --skip-frontend  # Skip npm build if static/ is already up t
 To package and publish platform binaries (with unified `SHA256SUMS.txt`) to GitHub Releases via the `gh` CLI:
 
 ```powershell
-python release.py --version 1.8.0                   # Windows .exe / macOS .dmg / Linux .tar.gz
-python3 release.py --version 1.8.0 --linux-appimage # Linux self-contained .AppImage
+python release.py --version 1.8.1                   # Windows .exe / macOS .dmg / Linux .tar.gz
+python3 release.py --version 1.8.1 --linux-appimage # Linux self-contained .AppImage
 ```
 
 ### Landing Page ([akp153.stream](https://akp153.stream))

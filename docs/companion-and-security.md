@@ -36,7 +36,7 @@ Turn any smartphone or tablet on your local Wi-Fi into a responsive, full-screen
 
 Temporary alerts and Canvas are local to Studio and the USB deck. During a temporary display, the companion may show the previous profile or empty previews. Normal slot triggers are suppressed until the display closes. Answer in the local inbox or on the hardware.
 
-The QR pairing token cannot access `/api/live`, `/api/live/mcp` or `/api/live/webhook`. A local MCP client and a local webhook sender use separate bearer tokens. Anyone with the same integration token shares its access. Revoke a token under **Live Deck > Connections** or restart Studio. [Review permissions and retention](live-deck.md#connections).
+Live Deck’s inbox, controls and configuration are local-only. A local MCP client and a local webhook sender use separate bearer tokens. They survive a Studio restart and can be rotated or revoked in **Settings → Live Deck**. Studio keeps only token verifiers in its private Live Deck settings file. Config exports and LAN companion responses omit Live Deck credentials. [Review permissions and retention](live-deck.md#connections).
 
 ## Security Architecture & Threat Model
 

@@ -1,4 +1,4 @@
-"""Session-only deck surfaces. All mutations share Studio's render lock."""
+"""Temporary deck surfaces and the isolated Live Deck simulator."""
 import math
 import re
 import secrets
@@ -10,6 +10,9 @@ import psutil
 from PIL import Image, ImageDraw
 
 from .renderer import _get_font
+from .live_settings import LiveSettings
+
+CANVAS_LAYOUTS = {"center": (6, 8, 10), "top": (0, 2, 4)}
 
 
 def label(value, limit=80):
@@ -38,20 +41,34 @@ def canvas_spec(data, *, clamp_title=False):
     raw_title = data.get("title", "Studio")
     if clamp_title and isinstance(raw_title, str):
         raw_title = " ".join(raw_title.split())[:24].strip()
-    return dict(title=label(raw_title, 24), color=color, panels=panels)
+    layout = data.get("layout", "center")
+    animation = data.get("animation", "wave")
+    background = data.get("background", "#091324")
+    if layout not in ("center", "top") or animation not in ("wave", "pulse", "still"):
+        raise ValueError("Choose a supported dashboard layout and animation")
+    if not isinstance(background, str) or not re.fullmatch("#[0-9a-fA-F]{6}", background):
+        raise ValueError("Choose a six-digit background color")
+    return dict(title=label(raw_title, 24), color=color, panels=panels, layout=layout,
+                animation=animation, background=background)
 
 
 def tiles(item, frame):
     """Draw one continuous surface, then crop at the physical key boundaries."""
-    image = Image.new("RGB", (570, 285), "#091324")
+    image = Image.new("RGB", (570, 285), item.get("background", "#091324"))
     draw = ImageDraw.Draw(image)
     accent = item.get("color", "#46e5bb")
     phase = frame / 4
     canvas = item["source"] == "canvas"
-    if canvas and not item["paused"]:
+    animation = item.get("animation", "still")
+    if canvas and animation == "wave" and not item["paused"]:
         for x in range(0, 570, 6):
             y = 142 + 102 * math.sin(x / 54 + phase)
             draw.line((x, y, x, y + 34), "#18485b", 4)
+    if canvas and animation == "pulse" and not item["paused"]:
+        strength = (math.sin(phase) + 1) / 2
+        glow = Image.new("RGB", image.size, accent)
+        image = Image.blend(image, glow, strength * .2)
+        draw = ImageDraw.Draw(image)
 
     def text(k, value, color="white", size=18):
         x, y = k % 6 * 95, k // 6 * 95
@@ -67,17 +84,17 @@ def tiles(item, frame):
         text(k, value, accent, 16)
 
     if canvas:
-        heading = textwrap.wrap(item["title"], width=6)
-        if len(heading) > 5:
-            heading = [item["title"][i:i+6] for i in range(0, len(item["title"]), 6)]
-        for i, word in enumerate(heading, (6-len(heading))//2):
+        heading = textwrap.wrap(item["title"], width=10)
+        panel_keys = CANVAS_LAYOUTS[item["layout"]]
+        heading_row = 6 if item["layout"] == "top" else 0
+        for i, word in enumerate(heading, heading_row+(6-len(heading))//2):
             text(i, word, accent, 32)
         elapsed = item["elapsed"] + (0 if item["paused"] else time.monotonic() - item["started"])
         values = {"CPU": f"{psutil.cpu_percent():g}%", "RAM": f"{psutil.virtual_memory().percent:g}%",
                   "Clock": time.strftime("%H:%M"), "Counter": str(item["count"]), "Timer": f"{int(elapsed)}s"}
-        for k, panel in zip((6, 8, 10), item["panels"]):
-            x = k * 95 - 570
-            draw.rounded_rectangle((x+4, 102, x+185, 181), 12, "#102a3c")
+        for k, panel in zip(panel_keys, item["panels"]):
+            x, y = k % 6 * 95, k // 6 * 95
+            draw.rounded_rectangle((x+4, y+7, x+185, y+86), 12, "#102a3c")
             text(k, panel, accent, 19)
             text(k+1, values[panel], "white", 32)
         for k, name in zip((12, 13, 14, 15, 16), ("-1", "+1", "Resume" if item["paused"] else "Pause", "Reset", "Exit")):
@@ -100,20 +117,20 @@ def tiles(item, frame):
         for i, choice in enumerate(item["choices"]):
             button(12+i, choice)
         button(16, "Dismiss")
-        draw.rectangle((0, 0, 569, 284), accent if (frame // 4) % 2 == 0 else "#226069", 3)
+        draw.rectangle((0, 0, 569, 284), outline=accent if (frame // 4) % 2 == 0 else "#226069", width=3)
     return {k: image.crop((x, y, x+95, y+95)).resize((82, 82) if k % 6 == 5 else (95, 95))
             for k in range(18) for x, y in [(k % 6 * 95, k // 6 * 95)]}
 
 
 class LiveDeck:
-    def __init__(self, engine):
+    def __init__(self, engine, *, simulator=False):
         self.engine = engine
         self.lock = engine._lock
         self.queue = []
         self.history = deque(maxlen=50)
         self.frames = {}
-        self.tokens = {}
-        self.prompts = False
+        self.settings = None if simulator else LiveSettings(engine.data_dir / "live-deck.json")
+        self.last_seen = {}
         self.down = set()
         self.display_id = None
 
@@ -125,9 +142,10 @@ class LiveDeck:
             self.frames = tiles(self.queue[0], self.engine._anim_frame) if self.queue else {}
             previous = self.display_id
             self.display_id = self.queue[0]["id"] if self.queue else None
-            self.engine.render_all()
-            if previous != self.display_id:
-                self.engine._broadcast("live_display", self.display_id)
+            if self.settings is not None:
+                self.engine.render_all()
+                if previous != self.display_id:
+                    self.engine._broadcast("live_display", self.display_id)
 
     def tick(self):
         with self.lock:
@@ -222,6 +240,8 @@ class LiveDeck:
 
     def result(self, uid, source="python"):
         with self.lock:
+            if self.settings is None:
+                self.refresh()
             for item in self.history:
                 if item["id"] == uid and item["source"] == source:
                     return dict(item)
@@ -231,5 +251,10 @@ class LiveDeck:
 
     def snapshot(self):
         with self.lock:
+            settings = self.settings
             return dict(queue=[{k: v for k, v in q.items() if k != "until"} for q in self.queue],
-                        history=list(self.history), enabled=list(self.tokens), prompts=self.prompts)
+                        history=list(self.history), enabled=list(settings.tokens),
+                        prompts="choices" in settings.tokens.get("mcp", {}).get("scopes", ()),
+                        permissions={source: record["scopes"] for source, record in settings.tokens.items()},
+                        presets=settings.presets, walkthrough=settings.walkthrough, warning=settings.problem,
+                        last_seen=self.last_seen.copy())
