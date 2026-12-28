@@ -663,6 +663,16 @@ export function App() {
       />
 
       <AiStudioDialog
+        key={JSON.stringify([activeProfile.id, activePage.id, state.folder_path, selectedKey])}
+        slot={activeSlots[String(selectedKey)]}
+        onAddWidget={async widget => {
+          const slot = activeSlots[String(selectedKey)] ?? normalizeSlot();
+          const widgets = slot.widgets ?? [];
+          if (widgets.some(item => item.id === widget.id)) throw new Error('This widget is already on the key.');
+          if (widgets.length >= 8) throw new Error('Remove a widget first. Each key supports eight.');
+          pushUndoSnapshot();
+          await updateSlot(selectedKey, { ...slot, widgets: [...widgets, widget] }, true);
+        }}
         open={aiStudioOpen}
         onOpenChange={setAiStudioOpen}
         selectedKey={selectedKey}

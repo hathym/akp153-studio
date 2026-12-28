@@ -53,6 +53,21 @@ def check_slots(slots):
         for field in ("style", "style_on"):
             if not isinstance(slot.get(field, {}), dict):
                 raise ValueError(f"Invalid {field} on key {key}.")
+        layers = slot.get("widgets", [])
+        if not isinstance(layers, list) or len(layers) > 8:
+            raise ValueError(f"Expected up to eight widgets on key {key}.")
+        ids = set()
+        for index, layer in enumerate(layers):
+            if not isinstance(layer, dict) or not isinstance(layer.get("kind"), str):
+                raise ValueError(f"Invalid widget on key {key}.")
+            ident = layer.get("id", str(index))
+            if not isinstance(ident, str) or not ident or ident in ids:
+                raise ValueError(f"Invalid or duplicate widget ID on key {key}.")
+            ids.add(ident)
+            if layer.get("layout", "badge") not in ("badge", "subtitle", "progress_bar", "ring", "background", "full"):
+                raise ValueError(f"Unknown widget layout on key {key}.")
+            if "duration_sec" in layer and (type(layer["duration_sec"]) is not int or abs(layer["duration_sec"]) > 2**31):
+                raise ValueError(f"Invalid widget duration on key {key}.")
         if "folder_slots" in slot:
             check_slots(slot["folder_slots"])
     bindings(slots)

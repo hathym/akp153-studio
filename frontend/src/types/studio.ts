@@ -43,7 +43,39 @@ export interface SlotAction {
   params: Record<string, unknown>;
 }
 
+export interface ButtonWidget {
+  id: string;
+  kind: string;
+  layout: 'badge' | 'progress_bar' | 'subtitle' | 'ring' | 'background' | 'full';
+  enabled?: boolean;
+  position?: string;
+  color?: string;
+  opacity?: number;
+  font_size?: number;
+  refresh?: number;
+  x?: number;
+  y?: number;
+  maximum?: number;
+  warning?: number;
+  critical?: number;
+  warning_color?: string;
+  critical_color?: string;
+  city?: string;
+  unit?: string;
+  timezone?: string;
+  label?: string;
+  text?: string;
+  name?: string;
+  input?: string;
+  duration_sec?: number;
+  code?: string;
+  interval_sec?: number;
+  counter?: boolean;
+  follow_press?: boolean;
+}
+
 export interface SlotConfig {
+  widgets?: ButtonWidget[];
   shortcut?: string;
   action: SlotAction;
   style: SlotStyle;

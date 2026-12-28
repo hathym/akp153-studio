@@ -607,3 +607,35 @@ def control_app_volume(
         raise RuntimeError("macOS CoreAudio does not expose native per-app volume control (use Master Volume or OBS audio mute)")
 
     raise RuntimeError(f"Per-app volume control is not supported on {sys.platform}")
+
+
+def audio_status(kind: str) -> Optional[float]:
+    """Read output volume or mute state without changing the device."""
+    mic = kind == "mic_mute"
+    volume = kind == "volume"
+    if IS_WINDOWS:
+        def read():
+            from pycaw.pycaw import AudioUtilities
+            device = AudioUtilities.GetMicrophone() if mic else AudioUtilities.GetSpeakers()
+            ep = device.EndpointVolume
+            return ep.GetMasterVolumeLevelScalar() * 100 if volume else bool(ep.GetMute())
+        return _worker.call(read)
+    if IS_MACOS:
+        field = "input volume" if mic else ("output volume" if volume else "output muted")
+        result = _run_cmd(["osascript", "-e", field + " of (get volume settings)"])
+        value = result.stdout.strip()
+        if result.returncode == 0:
+            return float(value) == 0 if mic else (float(value) if volume else value == "true")
+    if IS_LINUX:
+        if shutil.which("wpctl"):
+            result = _run_cmd(["wpctl", "get-volume", "@DEFAULT_AUDIO_SOURCE@" if mic else "@DEFAULT_AUDIO_SINK@"])
+            if result.returncode == 0:
+                return float(result.stdout.split()[1]) * 100 if volume else "[MUTED]" in result.stdout
+        if shutil.which("pactl"):
+            import os
+            cmd = "get-source-mute" if mic else ("get-sink-volume" if volume else "get-sink-mute")
+            result = subprocess.run(["pactl", cmd, "@DEFAULT_SOURCE@" if mic else "@DEFAULT_SINK@"],
+                                    capture_output=True, text=True, timeout=2, env={**os.environ, "LC_ALL": "C"})
+            if result.returncode == 0:
+                return float(result.stdout.split("%")[0].split()[-1]) if volume else "yes" in result.stdout
+    return None

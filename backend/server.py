@@ -34,6 +34,7 @@ from .llm_ctrl import (
     generate_profile_from_prompt,
     generate_python_code,
     generate_slot_from_prompt,
+    generate_widget_from_prompt,
     test_llm_connection,
 )
 from .models import ACTION_TYPES, redact_config_secrets
@@ -558,6 +559,19 @@ async def api_llm_generate_code(request: Request) -> JSONResponse:
         return JSONResponse({"error": str(exc)}, status_code=400)
 
 
+async def api_llm_generate_widget(request: Request) -> JSONResponse:
+    body = await request.json()
+    description = body.get("description") if isinstance(body, dict) else None
+    if not isinstance(description, str) or not description.strip():
+        return JSONResponse({"error": "Describe what the widget should display"}, status_code=400)
+    try:
+        widget = await asyncio.to_thread(generate_widget_from_prompt, engine.config.get("llm") or {},
+                                         description, empty=body.get("empty") is True)
+        return JSONResponse({"ok": True, "widget": widget})
+    except Exception as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+
+
 async def api_llm_generate_slot(request: Request) -> JSONResponse:
     body = await request.json()
     description = str(body.get("description") or "").strip()
@@ -942,6 +956,7 @@ routes = [
     Route("/api/obs/info", api_obs_info, methods=["POST"]),
     Route("/api/llm/test", api_llm_test, methods=["POST"]),
     Route("/api/llm/generate-code", api_llm_generate_code, methods=["POST"]),
+    Route("/api/llm/generate-widget", api_llm_generate_widget, methods=["POST"]),
     Route("/api/llm/generate-slot", api_llm_generate_slot, methods=["POST"]),
     Route("/api/llm/generate-profile", api_llm_generate_profile, methods=["POST"]),
     Route("/api/llm/auto-style-page", api_llm_auto_style, methods=["POST"]),

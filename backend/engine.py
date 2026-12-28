@@ -30,11 +30,13 @@ from .renderer import (
     image_to_data_url,
     is_animated_image,
     render_empty_slot,
+    draw_button_widgets,
     render_tile,
 )
 from .templates import build_template_profile
 from .tray import get_start_with_windows, set_start_with_windows
 from .widgets import WidgetManager
+from .button_widgets import ButtonWidgets, enabled as enabled_widgets
 
 
 class StaleSlotError(ValueError):
@@ -65,6 +67,7 @@ class StudioEngine:
         self._schedule_date = None
         self._schedule_fired: set[str] = set()
         self.widgets = WidgetManager()
+        self.button_widgets = ButtonWidgets(self)
         self.icon_packs = IconPackManager(self.packs_dir)
         self.obs_tally = ObsTallyMonitor(
             get_obs_cfg=lambda: self.config.get("obs") or {},
@@ -445,45 +448,20 @@ class StudioEngine:
                 page_name=page.get("name", ""),
                 audio_peak=peak,
             )
-            img = render_tile(
-                style,
-                size=size,
-                icons_dir=self.icons_dir,
-                icon_packs=self.icon_packs,
-                toggled=toggled,
-                widget_data=wdata,
-                pressed=pressed,
-                anim_frame=self._anim_frame,
-            )
-            return (img, True)
+        else:
+            wdata = None
 
-        if atype == "elgato_plugin":
-            pvis = self.plugins.get_tile_visual(slot_cfg, size=size * 2)
-            img = render_tile(
-                style,
-                size=size,
-                icons_dir=self.icons_dir,
-                icon_packs=self.icon_packs,
-                toggled=toggled,
-                pressed=pressed,
-                anim_frame=self._anim_frame,
-                has_long_press=bool(slot_cfg.get("long_press_enabled")),
-                plugin_visual=pvis,
-            )
-            return (img, True)
-
+        self.button_widgets.refresh(slot_key, slot_cfg)
+        layers = self.button_widgets.frames[slot_key]
+        plugin = self.plugins.get_tile_visual(slot_cfg, size=size * 2) if atype == "elgato_plugin" else None
         img = render_tile(
-            style,
-            size=size,
-            icons_dir=self.icons_dir,
-            icon_packs=self.icon_packs,
-            toggled=toggled,
-            pressed=pressed,
-            anim_frame=self._anim_frame,
-            is_folder=(atype == "folder"),
-            has_long_press=bool(slot_cfg.get("long_press_enabled")),
-            obs_tally_label=self._obs_tally_for_action(action),
+            style, size=size, icons_dir=self.icons_dir, icon_packs=self.icon_packs,
+            toggled=toggled, pressed=pressed, anim_frame=self._anim_frame,
+            is_folder=(atype == "folder"), has_long_press=bool(slot_cfg.get("long_press_enabled")),
+            obs_tally_label=self._obs_tally_for_action(action), widget_data=wdata, plugin_visual=plugin,
+            layers=layers,
         )
+        draw_button_widgets(img, layers, style, pressed=pressed, toggled=toggled)
         return (img, True)
 
     def render_all(self, force_hw: bool = False) -> None:
@@ -1089,6 +1067,7 @@ class StudioEngine:
             if not slot_cfg or (shortcut and slot_cfg.get("shortcut") != shortcut):
                 return
 
+            self.button_widgets.press(slot_cfg, self.slot_uid(slot_key), is_long)
             toggled = False
             if is_long and slot_cfg.get("long_press_enabled") and (slot_cfg.get("action_long") or {}).get("type", "none") != "none":
                 action_to_run = slot_cfg["action_long"]
@@ -1192,6 +1171,7 @@ class StudioEngine:
                 if self._asleep:
                     self.toggle_sleep(False)
                     return
+                self.button_widgets.press(slot_cfg, self.slot_uid(key), False)
                 self._last_activity = time.monotonic()
                 supports_release = self._device is not None and self._device.info.protocol_version > 2
                 if supports_release:
@@ -1203,6 +1183,7 @@ class StudioEngine:
             # Push-to-Talk / Hold Hotkey
             if act.get("type") == "hotkey" and (act.get("params") or {}).get("hold"):
                 try:
+                    self.button_widgets.press(slot_cfg, self.slot_uid(key), False)
                     vks = send_hotkey_down(str((act.get("params") or {}).get("keys") or ""))
                     self._held_vks[key] = vks
                     self.add_log("info", f"[hold] Held {act['params'].get('keys')}")
@@ -1294,7 +1275,15 @@ class StudioEngine:
             tick_n += 1
 
             try:
-                self.widgets.sample_telemetry()
+                with self._lock:
+                    kinds = set()
+                    for slot in self.get_active_slots_dict().values():
+                        action = slot.get("action") or {}
+                        if action.get("type") == "widget":
+                            kinds.add((action.get("params") or {}).get("kind"))
+                        kinds.update(w["kind"] for _, w in enabled_widgets(slot))
+                if kinds.intersection({"net_up", "net_down", "gpu"}):
+                    self.widgets.sample_telemetry(gpu="gpu" in kinds)
             except Exception:
                 pass
 
@@ -1348,7 +1337,7 @@ class StudioEngine:
                     self.add_log("info", f"Auto-slept deck after {timeout_min} min idle")
 
     def _anim_loop(self) -> None:
-        """Lightweight 4 FPS loop ONLY active when GIF icons or audio_meter widgets are visible."""
+        """Check visible layer deadlines, GIF frames and audio meters at 4 FPS."""
         while not self._stop_event.is_set():
             self._stop_event.wait(0.24)
             if self._stop_event.is_set() or self._asleep:
@@ -1358,6 +1347,9 @@ class StudioEngine:
             with self._lock:
                 slots = self.get_active_slots_dict()
                 for k_str, v in slots.items():
+                    if v.get("widgets") and self.button_widgets.refresh(int(k_str), v):
+                        anim_keys.append(int(k_str))
+                        continue
                     act = v.get("action") or {}
                     if act.get("type") == "widget" and (act.get("params") or {}).get("kind") == "audio_meter":
                         anim_keys.append(int(k_str))

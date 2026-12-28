@@ -102,7 +102,7 @@ class NowPlayingMonitor:
     def _query_mpris_once(self) -> dict[str, Any]:
         if not shutil.which("playerctl"):
             return _empty_now_playing()
-        fmt = "{{status}}\t{{title}}\t{{artist}}\t{{album}}\t{{mpris:artUrl}}"
+        fmt = "{{status}}\t{{title}}\t{{artist}}\t{{album}}\t{{mpris:artUrl}}\t{{position}}\t{{mpris:length}}"
         proc = subprocess.run(
             ["playerctl", "metadata", "--format", fmt],
             capture_output=True,
@@ -123,6 +123,7 @@ class NowPlayingMonitor:
             "artist": artist,
             "album": album,
             "is_playing": status.lower() == "playing",
+            "progress": _progress(*parts[5:7]) if len(parts) >= 7 else None,
             "art_bytes": art_bytes,
         }
 
@@ -131,7 +132,7 @@ class NowPlayingMonitor:
         if shutil.which("nowplaying-cli"):
             try:
                 proc = subprocess.run(
-                    ["nowplaying-cli", "get", "playbackRate", "title", "artist", "album", "artworkData"],
+                    ["nowplaying-cli", "get", "playbackRate", "title", "artist", "album", "artworkData", "elapsedTime", "duration"],
                     capture_output=True,
                     text=True,
                     timeout=2.0,
@@ -159,6 +160,7 @@ class NowPlayingMonitor:
                             "title": title,
                             "artist": artist,
                             "album": album,
+                            "progress": _progress(*lines[5:7]) if len(lines) >= 7 else None,
                             "is_playing": rate not in ("", "0", "0.0", "null"),
                             "art_bytes": art_bytes,
                         }
@@ -203,6 +205,13 @@ class NowPlayingMonitor:
         }
 
 
+def _progress(position, duration):
+    try:
+        return max(0, min(100, 100 * float(position) / float(duration))) if float(duration) > 0 else None
+    except (ValueError, TypeError):
+        return None
+
+
 def _empty_now_playing() -> dict[str, Any]:
     return {
         "active": False,
@@ -226,6 +235,13 @@ async def _query_smtc_once() -> dict[str, Any]:
     if session is None:
         return _empty_now_playing()
 
+    progress = None
+    try:
+        timeline = session.get_timeline_properties()
+        progress = _progress((timeline.position - timeline.start_time).total_seconds(),
+                             (timeline.end_time - timeline.start_time).total_seconds())
+    except Exception:
+        pass
     pb = session.get_playback_info()
     is_playing = bool(pb and pb.playback_status == PlaybackStatus.PLAYING)
     props = await session.try_get_media_properties_async()
@@ -254,6 +270,7 @@ async def _query_smtc_once() -> dict[str, Any]:
         "artist": artist,
         "album": album,
         "is_playing": is_playing,
+        "progress": progress,
         "art_bytes": art_bytes,
     }
 

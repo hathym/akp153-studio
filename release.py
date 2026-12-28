@@ -620,7 +620,16 @@ def _gh_download_existing_checksums(gh: str, tag: str, repo: str = "") -> str:
 
 def default_release_notes(version: str) -> str:
     changes = ""
-    if version == "1.6.0":
+    if version == "1.7.0":
+        changes = """### Live widgets on action buttons
+
+- Add up to eight layers to any key without changing its tap, toggle or hold actions.
+- Choose badges, subtitles, bars, rings, history graphs or full tiles.
+- Display OBS recording time, audio status, Studio variables and existing widget sources.
+- Adjust placement, refresh intervals and threshold colors with live previews.
+
+"""
+    elif version == "1.6.0":
         changes = """### Find keys across your deck
 
 - Open Find keys from the toolbar, command palette or Ctrl+Shift+F.

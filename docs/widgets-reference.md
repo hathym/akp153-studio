@@ -11,6 +11,23 @@ AKP153 Studio transforms any of the 15 main keys or 3 right-hand side LCDs into 
 
 ---
 
+## Button widgets
+
+In Studio 1.7.0, select a key, open **Widgets** and click **Add widget**. Choose a source and a layout. The selected key, Touch Deck and hardware share the same rendered preview. Use **Hide** to keep a layer without sampling it. The arrows move layers earlier or later in the drawing order. Each key supports up to eight layers.
+
+- **Badge** shows a short value. **Subtitle** places it on a wider strip. Adjust text size, position, horizontal and vertical offsets, opacity and color.
+- **Progress bar** and **Ring** show a value relative to the scale maximum. **Background graph** plots the last 32 samples behind the icon. Text-only readings fall back to a badge. Now Playing uses track progress when the player supplies a timeline.
+- **Full tile** uses the standalone widget artwork. Put it first if you want badges or bars on top. A fully opaque tile covers the original artwork and background graph.
+- **Threshold colors** apply when the value reaches or exceeds a warning or critical level. Critical takes priority. Use percentages for gauges, KiB/s for network speed, seconds for OBS recording time and raw numbers for Studio variables.
+
+For example, select a key that toggles OBS recording. Enable OBS tally in Settings, add **OBS recording time** as a bottom subtitle, then add **OBS recording** as a top-left badge. Set its critical threshold to 100 to turn it red while recording. OBS also provides stream state, current scene and mute state for a named audio input.
+
+Output volume, output mute and microphone mute use the default system devices. Linux needs wpctl or pactl. macOS treats zero microphone input volume as muted. Live audio peaks require Windows. Unavailable audio readings show N/A. A Studio variable uses its exact name without braces.
+
+The refresh interval is a minimum delay between samples, from one second to one hour (0.24 seconds for audio peaks). Source caches and device polling can add latency. **Python Live** runs trusted local code automatically when visible. Its script interval is separate from the display interval.
+
+Tap, toggle and long-press actions stay assigned to the key. For timers and counters, enable **Follow key presses** to start/pause or increment alongside a tap. An existing long-press event also resets these layers. Standalone widget actions keep the behavior in the catalog below.
+
 ## Complete Widget Catalog
 
 | # | Widget `kind` | Display Mode | Refresh Cadence | Tap Action | Long-Press Action |

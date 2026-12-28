@@ -7,6 +7,7 @@ import base64
 import hashlib
 import json
 import threading
+import time
 import uuid
 from typing import Any, Callable, Optional
 
@@ -227,6 +228,8 @@ class ObsTallyMonitor:
         self._on_change = on_change
         self._stop = threading.Event()
         self._lock = threading.Lock()
+        self._record_started = None
+        self._record_seconds = 0.0
         self._state: dict[str, Any] = {
             "connected": False,
             "recording": False,
@@ -276,7 +279,21 @@ class ObsTallyMonitor:
         if changed:
             self._notify()
 
-    def set_recording(self, active: bool) -> None:
+    def recording_seconds(self) -> float:
+        with self._lock:
+            return self._record_seconds + (time.monotonic() - self._record_started
+                                           if self._record_started is not None else 0)
+
+    def set_recording(self, active: bool, duration_ms=None, paused=False) -> None:
+        with self._lock:
+            now = time.monotonic()
+            if not active:
+                self._record_seconds = 0.0
+            elif duration_ms is not None:
+                self._record_seconds = max(0, duration_ms / 1000)
+            elif self._record_started is not None:
+                self._record_seconds += now - self._record_started
+            self._record_started = now if active and not paused else None
         if active:
             self._update(recording=True)
         else:
@@ -455,7 +472,7 @@ class ObsTallyMonitor:
                     status_ok = bool((d.get("requestStatus") or {}).get("result"))
                     rd = d.get("responseData") or {}
                     if rid == "init_rec" and status_ok:
-                        self.set_recording(bool(rd.get("outputActive")))
+                        self.set_recording(bool(rd.get("outputActive")), rd.get("outputDuration"), rd.get("outputPaused"))
                     elif rid == "init_strm" and status_ok:
                         self.set_streaming(bool(rd.get("outputActive")))
                     elif rid == "init_scn" and status_ok:
@@ -477,7 +494,7 @@ class ObsTallyMonitor:
                     et = d.get("eventType")
                     ed = d.get("eventData") or {}
                     if et == "RecordStateChanged":
-                        self.set_recording(bool(ed.get("outputActive")))
+                        self.set_recording(bool(ed.get("outputActive")), paused=ed.get("outputState") == "OBS_WEBSOCKET_OUTPUT_PAUSED")
                     elif et == "StreamStateChanged":
                         self.set_streaming(bool(ed.get("outputActive")))
                     elif et == "CurrentProgramSceneChanged":

@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import math
 import os
 import re
 import shutil
@@ -450,6 +451,80 @@ def generate_python_code(
         timeout=90.0,
     )
     return _strip_code_fences(raw)
+
+
+_WIDGET_KINDS = (
+    "clock calendar weather world_clock stopwatch countdown now_playing python_widget page_indicator "
+    "cpu ram gpu disk battery net_down net_up note audio_meter volume mic_mute output_mute "
+    "obs_record obs_duration obs_stream obs_scene obs_mute variable"
+).split()
+_WIDGET_LAYOUTS = ("badge", "subtitle", "progress_bar", "ring", "background", "full")
+_WIDGET_POSITIONS = ("top-left", "top", "top-right", "left", "center", "right",
+                     "bottom-left", "bottom", "bottom-right")
+
+
+def generate_widget_from_prompt(llm_cfg: dict[str, Any], description: str, *, empty=False) -> dict[str, Any]:
+    """Produce an editable draft only. Never run generated code or alter a slot."""
+    default = "full" if empty else "badge"
+    system = f"""Design one live widget layer for an AKP153 LCD button on {sys.platform}.
+Return only one flat JSON object, no markdown, action, id or nested params.
+Required kind from {", ".join(_WIDGET_KINDS)}. Prefer built-in sources.
+layout from {", ".join(_WIDGET_LAYOUTS)}, default {default}. Use full for whole-tile artwork.
+Optional position from {", ".join(_WIDGET_POSITIONS)}, x and y offsets in percent (-100..100),
+opacity 0..1, font_size 8..24, color #RRGGBB, refresh seconds 1..3600 (audio_meter minimum 0.24).
+Numeric displays accept maximum, warning and critical thresholds, warning_color and critical_color.
+Network speed uses KiB/s. obs_duration uses seconds. Use badge or subtitle for text.
+weather takes city and unit C or F, world_clock timezone and label, countdown duration_sec,
+note text and counter boolean, variable name, obs_mute input. Timers and counters can use follow_press.
+For custom data only, use python_widget with interval_sec (2..3600, default 60) and code as a JSON string.
+One read-only Python sample per invocation. Globals include httpx, psutil, datetime, json and math.
+Set value (up to 8 chars), subtitle (up to 11), optional pct (0..100). Use short HTTP timeouts,
+handle errors, never loop, sleep, access secrets, change files or launch processes."""
+    raw = chat_completion(
+        llm_cfg, [{"role": "system", "content": system}, {"role": "user", "content": description.strip()}],
+        temperature=0.2, max_tokens=_effective_max_tokens(llm_cfg, floor=3072), timeout=90.0,
+    )
+    obj = _extract_json_block(raw)
+    if not isinstance(obj, dict) or obj.get("kind") not in _WIDGET_KINDS:
+        raise ValueError("The model returned an unknown widget source. Try a more specific description.")
+    kind = obj["kind"]
+    layout = obj.get("layout", default)
+    if layout not in _WIDGET_LAYOUTS:
+        raise ValueError("The model returned an unsupported widget layout.")
+    draft = {"id": new_id("widget"), "kind": kind, "layout": layout}
+    if obj.get("position") in _WIDGET_POSITIONS:
+        draft["position"] = obj["position"]
+    for field in ("color", "warning_color", "critical_color"):
+        if re.fullmatch(r"#[a-fA-F0-9]{6}", str(obj.get(field))):
+            draft[field] = obj[field]
+    ranges = {"x": (-100, 100), "y": (-100, 100), "opacity": (0, 1), "font_size": (8, 24),
+              "refresh": (0.24 if kind == "audio_meter" else 1, 3600),
+              "maximum": (0.01, 1e12), "warning": (-1e12, 1e12), "critical": (-1e12, 1e12)}
+    if kind == "countdown":
+        ranges["duration_sec"] = (5, 2**31 - 1)
+    if kind == "python_widget":
+        ranges["interval_sec"] = (2, 3600)
+        code = obj.get("code")
+        if not isinstance(code, str) or not code.strip():
+            raise ValueError("The model omitted the Python widget script.")
+        draft["code"] = _strip_code_fences(code)
+        compile(draft["code"], "<widget draft>", "exec")
+        draft["interval_sec"] = 60
+    for field, (low, high) in ranges.items():
+        value = obj.get(field)
+        if type(value) in (float, int) and math.isfinite(value):
+            value = max(low, min(high, value))
+            draft[field] = int(value) if field.endswith("_sec") else value
+    for field in ("name", "city", "timezone", "label", "text", "input"):
+        if isinstance(obj.get(field), str):
+            draft[field] = obj[field].strip()[:128]
+    if kind == "weather":
+        draft["unit"] = "F" if obj.get("unit") == "F" else "C"
+    if kind in ("note", "countdown", "stopwatch"):
+        draft["follow_press"] = obj.get("follow_press", True) is True
+    if kind == "note":
+        draft["counter"] = obj.get("counter") is True
+    return draft
 
 
 def generate_slot_from_prompt(llm_cfg: dict[str, Any], description: str) -> dict[str, Any]:

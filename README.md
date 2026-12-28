@@ -6,7 +6,11 @@ Turn an **Ajazz AKP153, AKP153E, AKP153R or Mirabox HSV293** into a control pane
 
 ![Studio workspace showing the deck, key editor and live widgets](docs/screenshots/studio-main.png)
 
-## What's new in the 1.6.0 source build
+## What's new in the 1.7.0 source build
+
+Open **Widgets** on any key to [layer live data over an action](docs/widgets-reference.md#button-widgets). Put a recording timer on an OBS button, a volume ring around a speaker icon, or a CPU graph behind a shortcut. Combine up to eight layers, set warning colors and preview the result on the deck.
+
+## What's new in 1.6.0
 
 - **Find keys (`Ctrl+Shift+F`):** Search across profiles, pages and nested folders by title, subtitle, action, shortcut or folder path, filter by shortcut, long press, two-state or folder, and jump straight to the key in the editor without triggering it ([docs](docs/workspace-and-deck.md#find-keys)).
 - **Bulk edit:** Open **Bulk edit** from the pages bar to update background, gradient, text, accent colors, borders or copy a primary action across multiple configured keys at once while leaving folders, long presses, alternate states and shortcuts untouched ([docs](docs/workspace-and-deck.md#bulk-edit)).
@@ -242,8 +246,8 @@ python build_exe.py --skip-frontend  # Skip npm build if static/ is already up t
 To package and publish platform binaries (with unified `SHA256SUMS.txt`) to GitHub Releases via the `gh` CLI:
 
 ```powershell
-python release.py --version 1.6.0                   # Windows .exe / macOS .dmg / Linux .tar.gz
-python3 release.py --version 1.6.0 --linux-appimage # Linux self-contained .AppImage
+python release.py --version 1.7.0                   # Windows .exe / macOS .dmg / Linux .tar.gz
+python3 release.py --version 1.7.0 --linux-appimage # Linux self-contained .AppImage
 ```
 
 ### Landing Page ([akp153.stream](https://akp153.stream))

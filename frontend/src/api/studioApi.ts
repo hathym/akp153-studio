@@ -1,5 +1,6 @@
 import type {
   AudioDevice,
+  ButtonWidget,
   AudioSession,
   CompanionNetworkInfo,
   ExternalPluginCandidate,
@@ -226,6 +227,9 @@ export const studioApi = {
     mode?: 'action' | 'widget';
     last_error?: string;
   }) => request<{ ok: boolean; code: string }>('/api/llm/generate-code', 'POST', payload),
+
+  generateWidget: (description: string, empty: boolean) =>
+    request<{ ok: boolean; widget: ButtonWidget }>('/api/llm/generate-widget', 'POST', { description, empty }),
 
   generateSlot: (description: string, key?: number) =>
     request<{ ok: boolean; slot: SlotConfig }>('/api/llm/generate-slot', 'POST', { description, key }),

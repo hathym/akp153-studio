@@ -11,12 +11,16 @@ import {
   Textarea,
 } from '@mercuryui/ui';
 import { studioApi } from '../api/studioApi';
+import { ButtonWidgetEditor } from './ButtonWidgetEditor';
+import type { ButtonWidget, SlotConfig } from '../types/studio';
 import { formatSlotTitle } from '../constants/studio';
 
 interface AiStudioDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   selectedKey: number;
+  slot?: SlotConfig;
+  onAddWidget: (widget: ButtonWidget) => Promise<void>;
   llmConfigured: boolean;
   onBeforeMutate: () => void;
   onOpenSettings: () => void;
@@ -25,9 +29,15 @@ interface AiStudioDialogProps {
 
 const KEY_EXAMPLES = [
   'Toggle mute on spotify.exe with green/red styles',
-  'Live widget showing Bitcoin price in USD every 60s',
   'Capture active window screenshot and debug errors',
   'Run git pull in PowerShell and log output',
+];
+
+const WIDGET_EXAMPLES = [
+  'Show CPU usage as a green ring, amber at 70% and red at 90%',
+  'OBS recording time in a red badge at the top left',
+  'Bitcoin price in USD every 60 seconds, full tile',
+  'Weather in Paris in Celsius with a weather icon',
 ];
 
 const PROFILE_EXAMPLES = [
@@ -41,12 +51,18 @@ export function AiStudioDialog({
   open,
   onOpenChange,
   selectedKey,
+  slot,
+  onAddWidget,
   llmConfigured,
   onBeforeMutate,
   onOpenSettings,
   onNotify,
 }: AiStudioDialogProps) {
-  const [tab, setTab] = useState<'key' | 'profile' | 'style'>('key');
+  const [tab, setTab] = useState<'key' | 'widget' | 'profile' | 'style'>('key');
+  const [widgetPrompt, setWidgetPrompt] = useState('');
+  const [draft, setDraft] = useState<ButtonWidget>();
+  const [reviewed, setReviewed] = useState(false);
+  const full = (slot?.widgets?.length ?? 0) >= 8;
   const [keyPrompt, setKeyPrompt] = useState('');
   const [profilePrompt, setProfilePrompt] = useState('');
   const [palettePrompt, setPalettePrompt] = useState(
@@ -56,6 +72,30 @@ export function AiStudioDialog({
   const [error, setError] = useState('');
 
   const slotInfo = formatSlotTitle(selectedKey);
+
+  const runWidget = async () => {
+    if (busy || full || !widgetPrompt.trim()) return;
+    setBusy(true);
+    setError('');
+    try {
+      if (!draft) {
+        const result = await studioApi.generateWidget(widgetPrompt.trim(), !slot);
+        setReviewed(false);
+        setDraft(result.widget);
+        return;
+      }
+      if (draft.kind === 'python_widget' && (!reviewed || !draft.code?.trim())) return;
+      await onAddWidget(draft);
+      onNotify(`Added live widget to ${slotInfo.title}`);
+      setDraft(undefined);
+      setWidgetPrompt('');
+      onOpenChange(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Widget generation failed');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const runBuildKey = async () => {
     if (!keyPrompt.trim()) return;
@@ -113,7 +153,7 @@ export function AiStudioDialog({
         <Dialog.Popup className="studio-dialog-popup">
           <Dialog.Title>AI Studio</Dialog.Title>
           <Dialog.Description>
-            Use your configured OpenAI-compatible LLM (OpenAI, Ollama, LM Studio, OpenRouter, Groq, or Gemini) to generate keys, full 18-key profiles, or harmonize tile styling.
+            Use your configured AI provider to create keys, live widgets and profiles, or style a page.
           </Dialog.Description>
 
           {!llmConfigured && (
@@ -149,10 +189,11 @@ export function AiStudioDialog({
               value={tab}
               onValueChange={(v) => {
                 setError('');
-                setTab(v as 'key' | 'profile' | 'style');
+                setTab(v as 'key' | 'widget' | 'profile' | 'style');
               }}
               options={[
                 { value: 'key', label: `Build ${slotInfo.short}` },
+                { value: 'widget', label: 'Live Widget' },
                 { value: 'profile', label: 'Build Profile' },
                 { value: 'style', label: 'Auto-Style' },
               ]}
@@ -195,6 +236,54 @@ export function AiStudioDialog({
                     onClick={() => void runBuildKey()}
                   >
                     Generate Key
+                  </Button>
+                </Dialog.Actions>
+              </>
+            )}
+
+            {tab === 'widget' && (
+              <>
+                {full && <Alert tone="warning" title="This key has eight widgets" description="Remove a layer in Widgets before adding another." />}
+                {draft ? (
+                  <>
+                    <Text size="sm">Review widget for {slotInfo.title}</Text>
+                    <Text size="xs" tone="muted">{widgetPrompt}</Text>
+                    <ButtonWidgetEditor draft widgets={[draft]} onChange={([next]) => {
+                      if (next.code !== draft.code) setReviewed(false);
+                      setDraft(next);
+                    }} />
+                    {draft.kind === 'python_widget' && (
+                      <label style={{ fontSize: 13 }}>
+                        <input type="checkbox" checked={reviewed} onChange={e => setReviewed(e.target.checked)} />
+                        {' '}I reviewed this Python script and trust it to run automatically.
+                      </label>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <FormField label={`What should ${slotInfo.title} display?`}>
+                      <Textarea rows={3} autoGrow={false} value={widgetPrompt} disabled={busy}
+                        placeholder="Show my microphone mute state in a top-right badge"
+                        onChange={e => setWidgetPrompt(e.target.value)} />
+                    </FormField>
+                    <div className="studio-chip-grid">
+                      {WIDGET_EXAMPLES.map(example => (
+                        <button key={example} type="button" className="studio-session-pill" disabled={busy}
+                          onClick={() => setWidgetPrompt(example)}>{example}</button>
+                      ))}
+                    </div>
+                    <Text size="xs" tone="muted">Review the draft before adding it. Existing actions and widgets stay in place.</Text>
+                  </>
+                )}
+                <Dialog.Actions>
+                  {draft ? <Button variant="ghost" disabled={busy} onClick={() => {
+                    setDraft(undefined);
+                    setError('');
+                  }}>Edit prompt</Button> : <Dialog.Close render={<Button variant="ghost">Cancel</Button>} />}
+                  <Button variant="accent" loading={busy} leftIcon={<Sparkles size={15} />}
+                    disabled={busy || full || !widgetPrompt.trim() || (draft?.kind === 'python_widget' && (!reviewed || !draft.code?.trim()))}
+                    onClick={() => void runWidget()}>
+                    {draft ? 'Add Widget' : 'Generate Widget'}
                   </Button>
                 </Dialog.Actions>
               </>

@@ -515,6 +515,7 @@ def render_tile(
     has_long_press: bool = False,
     obs_tally_label: Optional[str] = None,
     plugin_visual: Optional[dict[str, Any]] = None,
+    layers=(),
 ) -> Image.Image:
     """Render a button or side-strip tile at 2x supersampling, downsampled to `size`x`size`."""
     scale = 2
@@ -577,6 +578,7 @@ def render_tile(
             except Exception:
                 pass
 
+        draw_button_widgets(img, layers, style, background=True)
         ptitle = str(plugin_visual.get("title") or "") if plugin_visual.get("show_title", True) else ""
         if ptitle:
             palign = str(plugin_visual.get("title_alignment") or "bottom").lower()
@@ -629,6 +631,7 @@ def render_tile(
             )
         return img.resize((size, size), Image.Resampling.LANCZOS)
 
+    draw_button_widgets(img, layers, style, background=True)
     # --- Specialized Widget Modes ---
     if widget_data is not None:
         if widget_data.get("accent_override"):
@@ -888,3 +891,75 @@ def image_to_data_url(img: Image.Image) -> str:
     img.save(buf, format="PNG")
     b64 = base64.b64encode(buf.getvalue()).decode("ascii")
     return f"data:image/png;base64,{b64}"
+
+
+def draw_button_widgets(img, layers, style, *, background=False, pressed=False, toggled=False):
+    """Composite graphs before the icon and the other layers in editor order."""
+    from .button_widgets import number
+
+    s = img.width
+    for layer in layers:
+        item = layer["item"]
+        layout = item.get("layout", "badge")
+        graph = layout == "background" and layer["history"]
+        if bool(graph) != background:
+            continue
+        opacity = max(0, min(1, number(item.get("opacity"), 1)))
+        if not opacity:
+            continue
+        color = _hex_to_rgb(layer["color"], (56, 189, 248))
+        pct = layer["percent"]
+        if pct is None and layout in ("progress_bar", "ring", "background"):
+            layout = "badge"
+        overlay = Image.new("RGBA", img.size)
+        draw = ImageDraw.Draw(overlay)
+        pos = str(item.get("position") or {"badge": "top-right", "subtitle": "bottom",
+                  "progress_bar": "bottom"}.get(layout, "center"))
+        def offset(axis):
+            return round(max(-100, min(100, number(item.get(axis), 0))) * s / 100)
+
+        def bounds(w, h):
+            pad = round(s * .045)
+            x = pad if "left" in pos else s-w-pad if "right" in pos else (s-w)//2
+            y = pad if "top" in pos else s-h-pad if "bottom" in pos else (s-h)//2
+            x = max(0, min(s-w, x + offset("x")))
+            y = max(0, min(s-h, y + offset("y")))
+            return x, y, x+w-1, y+h-1
+
+        if layout == "full":
+            full_style = {**style, "subtitle": "", "accent": layer["color"], "fg": layer["color"]}
+            data = {**layer["data"], "accent_override": layer["color"]}
+            full = render_tile(full_style, size=s, widget_data=data, pressed=pressed, toggled=toggled)
+            overlay.paste(full, (0, 0))
+        elif graph:
+            points = layer["history"]
+            x, y, right, bottom = bounds(round(s*.92), round(s*.64))
+            line = [(round(right - i*(right-x)/31), round(bottom - v*(bottom-y)/100))
+                    for i, v in enumerate(reversed(points))]
+            if len(line) == 1:
+                line.append((right - s//16, line[0][1]))
+            draw.polygon([*line, (line[-1][0], bottom), (right, bottom)], fill=(*color, 65))
+            draw.line(line, fill=color, width=max(2, s//45))
+        elif layout == "ring":
+            box = bounds(round(s*.89), round(s*.89))
+            width = max(3, s//19)
+            draw.ellipse(box, outline=(0, 0, 0, 175), width=width)
+            if pct:
+                draw.arc(box, -90, -90 + pct*3.6, fill=color, width=width)
+        elif layout == "progress_bar":
+            x, y, right, bottom = bounds(round(s*.9), round(s*.08))
+            draw.rounded_rectangle((x, y, right, bottom), s//25, fill=(0, 0, 0, 205))
+            if pct:
+                draw.rounded_rectangle((x, y, x+round((right-x)*pct/100), bottom), s//25, fill=color)
+        else:
+            font = _get_font(round(max(8, min(24, number(item.get("font_size"), 13))) * s/95), bold=True)
+            text = " ".join(layer["text"].split()) or "--"
+            while len(text) > 1 and draw.textlength(text, font=font) > s*.82:
+                text = text[:-1]
+            width = round(s*.92) if layout == "subtitle" else round(draw.textlength(text, font=font)+s*.1)
+            x, y, right, bottom = bounds(width, round(getattr(font, "size", 11)+s*.065))
+            draw.rounded_rectangle((x, y, right, bottom), s//16, fill=(5, 9, 17, 222))
+            draw.text(((x+right)//2, (y+bottom)//2), text, font=font, anchor="mm", fill=color)
+        if opacity < 1:
+            overlay.putalpha(overlay.getchannel("A").point(lambda a: round(a*opacity)))
+        img.paste(overlay, (0, 0), overlay)

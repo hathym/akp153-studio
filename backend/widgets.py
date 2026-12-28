@@ -57,7 +57,7 @@ class WidgetManager:
         self._py_widget_cache: dict[str, dict[str, Any]] = {}
         self._py_widget_inflight: set[str] = set()
 
-    def sample_telemetry(self) -> None:
+    def sample_telemetry(self, *, gpu=True) -> None:
         now = time.monotonic()
         dt = max(0.2, now - self._net_ts)
         net = psutil.net_io_counters()
@@ -66,7 +66,7 @@ class WidgetManager:
         self._net_last = net
         self._net_ts = now
 
-        if self._gpu_available and now - self._gpu_ts >= 2.5:
+        if gpu and self._gpu_available and now - self._gpu_ts >= 2.5:
             self._gpu_ts = now
             try:
                 proc = subprocess.run(
@@ -308,6 +308,7 @@ class WidgetManager:
                 temp = temp * 9.0 / 5.0 + 32.0
             return {
                 "mode": "weather",
+                "number": temp,
                 "temp": f"{temp:.0f}°{unit}",
                 "condition": entry["condition"],
                 "city": entry["city"][:11],
@@ -405,10 +406,10 @@ class WidgetManager:
             return {"mode": "gauge", "value": f"{bat.percent:.0f}%", "sub": sub, "pct": bat.percent}
 
         if kind == "net_down":
-            return {"mode": "value", "value": self._fmt_speed(self._net_down_bps), "sub": "DOWN/s"}
+            return {"mode": "value", "number": self._net_down_bps / 1024, "value": self._fmt_speed(self._net_down_bps), "sub": "DOWN/s"}
 
         if kind == "net_up":
-            return {"mode": "value", "value": self._fmt_speed(self._net_up_bps), "sub": "UP/s"}
+            return {"mode": "value", "number": self._net_up_bps / 1024, "value": self._fmt_speed(self._net_up_bps), "sub": "UP/s"}
 
         if kind == "note":
             note_text = str(params.get("text") or "NOTE")
@@ -432,6 +433,7 @@ class WidgetManager:
             np_data = get_now_playing()
             return {
                 "mode": "now_playing",
+                "pct": np_data.get("progress"),
                 "active": bool(np_data.get("active")),
                 "title": str(np_data.get("title") or "No Media"),
                 "artist": str(np_data.get("artist") or "Play audio"),

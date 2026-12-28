@@ -681,10 +681,12 @@
   .studio-inspector-tabs {
     width: 100%;
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: auto auto auto auto;
   }
 
   .studio-inspector-tabs > button {
+    padding-inline: 5px;
+    font-size: 12px;
     justify-content: center;
   }
 
@@ -2571,3 +2573,38 @@
     }
   }
 }
+
+.button-widgets, .widget-list, .widget-grid, .widget-grid label {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.button-widgets { grid-template-columns: minmax(0, 1fr); font-size: 13px; }
+.widget-list, .widget-grid label { gap: 5px; }
+.widget-list:empty { display: none; }
+.widget-tools, .widget-list button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.widget-list button, .widget-grid :is(input:not([type=checkbox],[type=range]),select) {
+  background: var(--mx-color-surface);
+  border: 1px solid var(--mx-color-rim);
+  border-radius: 8px;
+  min-width: 0;
+  width: 100%;
+  color: var(--mx-color-text);
+  padding: 8px;
+  font: inherit;
+  box-sizing: border-box;
+}
+.widget-list button[aria-pressed=true] { border-color: var(--mx-color-text-muted); background: var(--mx-color-surface-interactive); }
+.widget-list button span { height: 8px; width: 8px; border-radius: 50%; }
+.widget-list small, .widget-tools button:last-child { margin-left: auto; }
+.widget-grid { grid-template-columns: repeat(2, minmax(0,1fr)); align-items: start; }
+.widget-grid label, .widget-list small { color: var(--mx-color-text-muted); font-size: 12px; }
+.widget-grid input { min-width: 0; }
+.widget-grid input[type=color] { height: 34px; }
+.widget-grid input[type=checkbox] { justify-self: start; }
+.button-widgets summary, .widget-list button { cursor: pointer; }
+.button-widgets details[open] summary { margin-bottom: 12px; }

@@ -38,6 +38,7 @@ import type {
 import { ActionParamsEditor } from './ActionParamsEditor';
 import { ActionTypeIcon } from './ActionTypeIcon';
 import { BuiltinVectorIcon } from './BuiltinVectorIcon';
+import { ButtonWidgetEditor } from './ButtonWidgetEditor';
 import { ImageCropDialog } from './ImageCropDialog';
 
 interface SlotInspectorProps {
@@ -106,7 +107,7 @@ export function SlotInspector({
   onUploadIcon,
   onImportIconPack,
 }: SlotInspectorProps) {
-  const [activeTab, setActiveTab] = useState<'action' | 'style' | 'behavior'>('action');
+  const [activeTab, setActiveTab] = useState<'action' | 'style' | 'widgets' | 'behavior'>('action');
   const [testState, setTestState] = useState<LiquidButtonState>('idle');
   const [iconSearch, setIconSearch] = useState('');
   const [selectedPackId, setSelectedPackId] = useState<string>('');
@@ -259,10 +260,11 @@ export function SlotInspector({
             aria-label="Inspector sections"
             className="studio-inspector-tabs"
             value={activeTab}
-            onValueChange={(v) => setActiveTab(v as 'action' | 'style' | 'behavior')}
+            onValueChange={(v) => setActiveTab(v as 'action' | 'style' | 'widgets' | 'behavior')}
             options={[
               { value: 'action', label: 'Action' },
-              { value: 'style', label: 'Appearance' },
+              { value: 'style', label: 'Style' },
+              { value: 'widgets', label: 'Widgets' },
               { value: 'behavior', label: 'Toggle & Hold' },
             ]}
           />
@@ -270,6 +272,10 @@ export function SlotInspector({
 
         {/* Scrollable Body */}
         <div className="inspector-body">
+          {activeTab === 'widgets' && (
+            <ButtonWidgetEditor widgets={slot.widgets ?? []}
+              onChange={(widgets, immediate) => onUpdateSlot({ ...slot, widgets }, immediate)} />
+          )}
           {activeTab === 'action' && (
             <div className="params-stack">
               <FormField label="Action Type">

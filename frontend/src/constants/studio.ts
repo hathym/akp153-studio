@@ -548,6 +548,7 @@ export function normalizeSlot(raw?: Partial<SlotConfig>): SlotConfig {
       text_align: raw.style?.text_align || 'bottom',
       icon_scale: raw.style?.icon_scale ?? 100,
     },
+    widgets: raw.widgets?.map(widget => ({ ...widget })),
     shortcut: raw.shortcut,
     toggle_enabled: Boolean(raw.toggle_enabled),
     style_on: {

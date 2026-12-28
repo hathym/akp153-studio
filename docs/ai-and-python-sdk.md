@@ -71,19 +71,26 @@ Click any preset chip inside the inspector (or drag from **Action Library → AI
 
 ---
 
-## AI Studio (Key, Profile & Page Generators)
+## AI Studio (Key, Widget, Profile & Page Generators)
 
-Click **AI Studio** in the top header bar to generate keys, full 18-key profiles, or cohesive color themes from natural language. Every AI Studio mutation automatically pushes an Undo snapshot (`Ctrl+Z`).
+Click **AI Studio** in the top header bar to generate keys, live widgets, full 18-key profiles, or cohesive color themes from natural language. Every AI Studio mutation automatically pushes an Undo snapshot (`Ctrl+Z`).
 
 ![AI Studio — 18-Key Profile Generator](screenshots/studio-ai-studio.png)
 
 | Tab | What It Generates | Example Prompt |
 | :--- | :--- | :--- |
 | **Build Key** | Generates a complete action, parameters, title, icon/emoji, and color theme directly onto the currently selected slot. | *"Mute Discord audio and flash red when toggled"* |
+| **Live Widget** | Drafts one [widget layer](widgets-reference.md#button-widgets) for the selected key, preserving existing actions and layers. | *"Show CPU usage as a ring that turns red at 90%"* |
 | **Build Profile** | Creates a full **18-key profile** (15 main app shortcuts + 3 right-hand live widgets + optional Windows `.exe` auto-switch rule) and activates it immediately. | *"Blender 3D modeling & viewport navigation"* or *"DaVinci Resolve editing & color grading"* |
 | **Auto-Style** | Harmonizes titles, icons/emojis, dark gradients, and Mercury accent groupings across all configured keys on the active page **without changing any actions**. | *"Mercury matte palette grouped by category"* |
 
 ---
+
+### Generate a live widget
+
+Select a key and open **AI Studio → Live Widget**. Describe the data, layout and refresh interval, then select **Generate Widget**. Adjust the draft or use **Edit prompt** to try again. Choose **Add Widget** to save it. You can edit it later in **Widgets**.
+
+Built-in sources work without code. For custom feeds, the model can return Python. Generation checks syntax without running the script. Review it carefully before approving it, since it runs with your local permissions when the key is visible. The AI provider generates the draft once. Refreshes use the data source or script.
 
 ## Python Script Editor & AI Copilot
 
