@@ -647,7 +647,7 @@ class TestReleaseManagement(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             tmp_dir = Path(tmp)
-            fake_appimage = tmp_dir / "AKP153Studio-v1.0.0-linux-x86_64.AppImage"
+            fake_appimage = tmp_dir / "AKP153Studio-1.0.0-x86_64.AppImage"
             fake_appimage.write_bytes(b"appimage")
             with (
                 patch.object(paths, "is_frozen", return_value=True),

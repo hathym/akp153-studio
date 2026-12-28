@@ -392,7 +392,7 @@ def package_linux_appimage(
 ) -> list[Path]:
     release_dir.mkdir(parents=True, exist_ok=True)
     appimage_arch = "x86_64" if arch == "x64" else ("aarch64" if arch == "arm64" else arch)
-    out_path = release_dir / f"{APP_NAME}-v{version}-linux-{appimage_arch}.AppImage"
+    out_path = release_dir / f"{APP_NAME}-{version}-{appimage_arch}.AppImage"
     if out_path.exists():
         out_path.unlink()
 
