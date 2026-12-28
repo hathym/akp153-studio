@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import platform
 import re
 import sys
 import threading
@@ -26,7 +27,15 @@ _CACHE_LOCK = threading.Lock()
 _CATALOG_CACHE: dict[str, Any] = {"fetched_at": 0.0, "entries": {}}
 _CATALOG_TTL_SEC = 600.0  # 10 minutes
 
-_GH_REPO_RE = re.compile(r"^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$")
+def _safe_http_url(url: str) -> str:
+    s = str(url or "").strip()
+    if not s:
+        return ""
+    try:
+        parsed = urllib.parse.urlparse(s)
+    except Exception:
+        return ""
+    return s if parsed.scheme in {"http", "https"} and parsed.netloc else ""
 
 
 def _is_allowed_download_url(url: str) -> bool:
@@ -65,8 +74,8 @@ def fetch_openaction_catalog(*, force_refresh: bool = False) -> dict[str, dict[s
             "name": str(meta.get("name") or pid).strip(),
             "author": str(meta.get("author") or "").strip(),
             "description": str(meta.get("description") or "").strip(),
-            "repository": str(meta.get("repository") or "").strip(),
-            "download_url": str(meta.get("download_url") or "").strip(),
+            "repository": _safe_http_url(str(meta.get("repository") or "")),
+            "download_url": _safe_http_url(str(meta.get("download_url") or "")),
             "flags": meta.get("flags") if isinstance(meta.get("flags"), dict) else {},
             "icon_url": f"{OPENACTION_ICONS_BASE}/{urllib.parse.quote(pid)}.png",
         }
@@ -113,14 +122,14 @@ def _score_release_asset(name: str, plugin_id: str) -> int:
     if plugin_id.lower() in low:
         score += 30
 
-    # OS affinity
+    # OS affinity (use token boundaries so words like 'macro' or 'window' don't match 'mac'/'win')
     is_win = sys.platform == "win32"
     is_mac = sys.platform == "darwin"
     is_lin = sys.platform.startswith("linux")
 
-    mentions_win = any(tok in low for tok in ("windows", "win64", "win32", "-win", "_win"))
-    mentions_mac = any(tok in low for tok in ("macos", "darwin", "-mac", "_mac", "osx"))
-    mentions_lin = any(tok in low for tok in ("linux", "ubuntu", "debian"))
+    mentions_win = bool(re.search(r"(?:^|[^a-z0-9])(windows|win64|win32|win)(?:$|[^a-z0-9])", low))
+    mentions_mac = bool(re.search(r"(?:^|[^a-z0-9])(macos|darwin|mac|osx)(?:$|[^a-z0-9])", low))
+    mentions_lin = bool(re.search(r"(?:^|[^a-z0-9])(linux|ubuntu|debian)(?:$|[^a-z0-9])", low))
 
     if is_win:
         if mentions_win:
@@ -138,7 +147,26 @@ def _score_release_asset(name: str, plugin_id: str) -> int:
         elif mentions_win or mentions_mac:
             score -= 200
 
+    # CPU architecture affinity
+    machine = platform.machine().lower()
+    is_arm64 = machine in {"arm64", "aarch64"}
+    mentions_arm64 = bool(re.search(r"(?:^|[^a-z0-9])(arm64|aarch64)(?:$|[^a-z0-9])", low))
+    mentions_x64 = bool(re.search(r"(?:^|[^a-z0-9])(x86_64|amd64|x64)(?:$|[^a-z0-9])", low))
+    if is_arm64:
+        if mentions_arm64:
+            score += 20
+        elif mentions_x64 and not mentions_arm64:
+            score -= 20
+    else:
+        if mentions_x64:
+            score += 20
+        elif mentions_arm64 and not mentions_x64:
+            score -= 20
+
     return score
+
+
+_GH_REPO_RE = re.compile(r"^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$")
 
 
 def _resolve_github_release_asset(repo_url: str, plugin_id: str) -> tuple[str, str]:
@@ -209,22 +237,37 @@ def download_openaction_plugin(
     if not _is_allowed_download_url(dl_url):
         raise ValueError("Blocked plugin download from non-GitHub host")
 
+    headers = {"User-Agent": "AKP153-Studio/1.0 (OpenAction Client)"}
+    current_url = dl_url
+    max_redirects = 5
     chunks: list[bytes] = []
     total = 0
-    with httpx.stream(
-        "GET",
-        dl_url,
-        timeout=60.0,
-        follow_redirects=True,
-        headers={"User-Agent": "AKP153-Studio/1.0 (OpenAction Client)"},
-    ) as resp:
-        resp.raise_for_status()
-        if not _is_allowed_download_url(str(resp.url)):
-            raise ValueError("Redirected plugin download to disallowed host")
-        for chunk in resp.iter_bytes():
-            total += len(chunk)
-            if total > max_bytes:
-                raise ValueError("Plugin download exceeds 100 MB size limit")
-            chunks.append(chunk)
 
-    return (filename, b"".join(chunks))
+    for _ in range(max_redirects + 1):
+        with httpx.stream(
+            "GET",
+            current_url,
+            timeout=60.0,
+            follow_redirects=False,
+            headers=headers,
+        ) as resp:
+            if resp.status_code in {301, 302, 303, 307, 308}:
+                loc = resp.headers.get("location") or ""
+                if not loc:
+                    raise ValueError("Redirect response missing Location header")
+                next_url = urllib.parse.urljoin(current_url, loc)
+                if not _is_allowed_download_url(next_url):
+                    raise ValueError("Redirected plugin download to disallowed host")
+                current_url = next_url
+                continue
+            resp.raise_for_status()
+            if not _is_allowed_download_url(str(resp.url)):
+                raise ValueError("Redirected plugin download to disallowed host")
+            for chunk in resp.iter_bytes():
+                total += len(chunk)
+                if total > max_bytes:
+                    raise ValueError("Plugin download exceeds 100 MB size limit")
+                chunks.append(chunk)
+            return (filename, b"".join(chunks))
+
+    raise ValueError("Too many redirects while downloading plugin")

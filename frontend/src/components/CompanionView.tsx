@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { CornerUpLeft, Monitor, Moon, Sun } from 'lucide-react';
 import {
   Badge,
@@ -33,6 +33,7 @@ interface CompanionViewProps {
   onEnterFolder: (key: number) => void;
   onExitFolder: () => void;
   onToggleSleep: () => void;
+  canExitCompanion?: boolean;
   onExitCompanion: () => void;
 }
 
@@ -52,19 +53,32 @@ export function CompanionView({
   onEnterFolder,
   onExitFolder,
   onToggleSleep,
+  canExitCompanion = true,
   onExitCompanion,
 }: CompanionViewProps) {
   const holdTimerRef = useRef<number | null>(null);
   const longFiredRef = useRef(false);
+  const activeKeyRef = useRef<number | null>(null);
   const pressedSet = new Set(pressedKeys);
   const inFolder = folderBreadcrumbs.length > 1;
+
+  const clearHoldTimer = () => {
+    if (holdTimerRef.current !== null) {
+      window.clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+    activeKeyRef.current = null;
+  };
+
+  useEffect(() => () => { clearHoldTimer(); }, []);
 
   const keys = Array.from({ length: ROWS * COLS }, (_, i) => i);
 
   const handlePointerDown = (key: number) => {
     const slot = activeSlots[String(key)];
     longFiredRef.current = false;
-    if (holdTimerRef.current !== null) window.clearTimeout(holdTimerRef.current);
+    clearHoldTimer();
+    activeKeyRef.current = key;
     const ms = slot?.long_press_ms ?? 500;
     const canLong =
       Boolean(slot?.long_press_enabled) ||
@@ -72,17 +86,19 @@ export function CompanionView({
         ['stopwatch', 'countdown', 'note'].includes(String(slot.action.params?.kind || '')));
     if (canLong) {
       holdTimerRef.current = window.setTimeout(() => {
-        longFiredRef.current = true;
-        onTriggerKey(key, true);
+        holdTimerRef.current = null;
+        if (activeKeyRef.current === key) {
+          longFiredRef.current = true;
+          onTriggerKey(key, true);
+        }
       }, ms);
     }
   };
 
   const handlePointerUp = (key: number) => {
-    if (holdTimerRef.current !== null) {
-      window.clearTimeout(holdTimerRef.current);
-      holdTimerRef.current = null;
-    }
+    const wasActive = activeKeyRef.current === key;
+    clearHoldTimer();
+    if (!wasActive) return;
     if (longFiredRef.current) {
       longFiredRef.current = false;
       return;
@@ -161,9 +177,11 @@ export function CompanionView({
             {device.asleep ? 'Wake' : 'Sleep'}
           </Button>
           <ThemeToggle />
-          <Button size="sm" variant="neutral" leftIcon={<Monitor size={14} />} onClick={onExitCompanion}>
-            Studio
-          </Button>
+          {canExitCompanion && (
+            <Button size="sm" variant="neutral" leftIcon={<Monitor size={14} />} onClick={onExitCompanion}>
+              Studio
+            </Button>
+          )}
         </div>
       </header>
 
@@ -189,12 +207,8 @@ export function CompanionView({
                 aria-label={slot?.style?.title || info.title}
                 onPointerDown={() => handlePointerDown(k)}
                 onPointerUp={() => handlePointerUp(k)}
-                onPointerCancel={() => {
-                  if (holdTimerRef.current !== null) {
-                    window.clearTimeout(holdTimerRef.current);
-                    holdTimerRef.current = null;
-                  }
-                }}
+                onPointerLeave={clearHoldTimer}
+                onPointerCancel={clearHoldTimer}
               >
                 {src && <img src={src} alt={info.title} draggable={false} />}
               </button>

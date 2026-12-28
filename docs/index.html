@@ -106,7 +106,7 @@
         <div class="setup">
           <div>
             <h3>Developer setup</h3>
-            <p>Install Git and Python 3.11+, then close the vendor app. Choose your platform and run the commands in your terminal.</p>
+            <p>Install Git and <a href="https://docs.astral.sh/uv/">uv</a> (Python 3.12+), then close the vendor app. Choose your platform and run the commands in your terminal.</p>
             <p>Studio opens at <code>127.0.0.1:8765</code>. You can try it without a deck connected.</p>
             <a id="hardware" href="https://github.com/hathym/akp153-studio/blob/main/docs/getting-started.md#supported-hardware">Check supported models ↗</a>
           </div>
@@ -121,9 +121,8 @@
             </div>
             <pre><code>git clone https://github.com/hathym/akp153-studio.git
 cd akp153-studio
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe run.py</code></pre>
+uv sync
+uv run python run.py</code></pre>
             <div class="notes" aria-live="polite">
               <div>Use PowerShell on Windows 10 or 11.</div>
               <div hidden>Using a physical deck? <a href="https://github.com/hathym/akp153-studio#linux-install--run">Install the udev rules</a> and reconnect the deck.</div>

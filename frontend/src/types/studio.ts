@@ -307,6 +307,7 @@ export interface StudioConfig {
   wallpaper?: string;
   screensaver?: string;
   preferred_device_serial?: string;
+  companion_token?: string;
   lan_access?: boolean;
   open_in_browser?: boolean;
   obs?: ObsConfig;

@@ -1,4 +1,4 @@
-import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { createContext, memo, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { SlotSaves } from '../hooks/slotSaves';
 import { Check, Copy, Maximize2, Minimize2, Sparkles } from 'lucide-react';
 import { Button, Input } from '@mercuryui/ui';
@@ -10,6 +10,7 @@ interface PythonCodeEditorProps {
   value: string;
   placeholder?: string;
   mode?: 'action' | 'widget';
+  editorKey?: string;
   onChange: (code: string) => void;
 }
 
@@ -132,7 +133,8 @@ function highlightChunks(value: string) {
 
 export function PythonCodeEditor(props: PythonCodeEditorProps) {
   const target = useContext(CodeEditContext);
-  return <CodeEditor key={target?.address} {...props} saves={target?.saves} />;
+  const remountKey = target?.address ? `${target.address}:${props.editorKey ?? ''}` : props.editorKey;
+  return <CodeEditor key={remountKey} {...props} saves={target?.saves} />;
 }
 
 function CodeEditor({
@@ -142,8 +144,10 @@ function CodeEditor({
   onChange: publish,
   saves,
 }: PythonCodeEditorProps & { saves?: SlotSaves }) {
+  const editorId = useId();
   const [draft, setDraft] = useState<string>();
   const value = draft ?? saved;
+  useEffect(() => () => { saves?.clearCode(editorId); }, [saves, editorId]);
   const onChange = (code: string) => {
     // AI Studio drafts must invalidate script approval immediately.
     if (!saves) return publish(code);
@@ -151,7 +155,7 @@ function CodeEditor({
     saves.bufferCode(() => {
       setDraft(undefined);
       publish(code);
-    });
+    }, editorId);
   };
   const flushDraft = () => {
     if (draft !== undefined) void saves?.flush().catch(() => {});
@@ -194,6 +198,8 @@ function CodeEditor({
         mode,
       });
       if (res.code) {
+        setDraft(undefined);
+        saves?.clearCode(editorId);
         publish(res.code);
         setCopilotPrompt('');
         setCopilotOpen(false);

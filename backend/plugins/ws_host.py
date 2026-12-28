@@ -3,11 +3,49 @@
 from __future__ import annotations
 
 import asyncio
+import http
+import ipaddress
 import json
 import threading
 from typing import Any, Callable, Optional
+from urllib.parse import urlparse
 
 import websockets
+
+
+def _is_allowed_ws_origin(origin: Optional[str]) -> bool:
+    """Allow native plugins (no Origin), sandboxed PI iframes (Origin: null), and localhost."""
+    if not origin:
+        return True
+    cleaned = origin.strip().lower()
+    if cleaned == "null":
+        return True
+    try:
+        parsed = urlparse(cleaned)
+    except ValueError:
+        return False
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        return False
+    host = parsed.hostname.lower()
+    if host == "localhost":
+        return True
+    try:
+        addr = ipaddress.ip_address(host)
+        if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+            addr = addr.ipv4_mapped
+        return addr.is_loopback
+    except ValueError:
+        return False
+
+
+def _extract_origin_from_request(request: Any) -> Optional[str]:
+    headers = getattr(request, "headers", None)
+    if headers is None:
+        return None
+    try:
+        return headers.get("Origin") or headers.get("origin")
+    except Exception:
+        return None
 
 
 class ElgatoWsHost:
@@ -21,12 +59,14 @@ class ElgatoWsHost:
         on_pi_registered: Callable[[str], None],
         on_pi_disconnected: Callable[[str], None],
         on_message: Callable[[str, str, dict[str, Any]], None],
+        validate_registration: Optional[Callable[[str, str], bool]] = None,
     ) -> None:
         self._on_plugin_registered = on_plugin_registered
         self._on_plugin_disconnected = on_plugin_disconnected
         self._on_pi_registered = on_pi_registered
         self._on_pi_disconnected = on_pi_disconnected
         self._on_message = on_message
+        self._validate_registration = validate_registration
 
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._server: Any = None
@@ -35,6 +75,24 @@ class ElgatoWsHost:
         self._lock = threading.RLock()
         self._plugin_sockets: dict[str, Any] = {}  # plugin_uuid -> ws
         self._pi_sockets: dict[str, Any] = {}  # context_id -> ws
+        self._allowed_pi_contexts: set[str] = set()
+
+    def allow_pi_context(self, context_id: str) -> None:
+        if context_id:
+            with self._lock:
+                self._allowed_pi_contexts.add(context_id)
+
+    def _is_registration_allowed(self, role: str, cid: str) -> bool:
+        if role == "pi":
+            with self._lock:
+                if cid in self._allowed_pi_contexts:
+                    return True
+        if self._validate_registration is not None:
+            try:
+                return bool(self._validate_registration(role, cid))
+            except Exception:
+                return False
+        return True
 
     @property
     def port(self) -> int:
@@ -66,6 +124,15 @@ class ElgatoWsHost:
         self._port = await self._start_async()
         return self._port
 
+    def _process_request(self, connection: Any, request: Any) -> Any:
+        origin = _extract_origin_from_request(request)
+        if not _is_allowed_ws_origin(origin):
+            respond = getattr(connection, "respond", None)
+            if callable(respond):
+                return respond(http.HTTPStatus.FORBIDDEN, "Cross-origin WebSocket rejected\n")
+            return (http.HTTPStatus.FORBIDDEN, [], b"Cross-origin WebSocket rejected\n")
+        return None
+
     async def _start_async(self) -> int:
         # Strictly bind to loopback 127.0.0.1 with ephemeral port 0
         self._server = await websockets.serve(
@@ -75,6 +142,7 @@ class ElgatoWsHost:
             max_size=16 * 1024 * 1024,
             ping_interval=30,
             ping_timeout=30,
+            process_request=self._process_request,
         )
         sockets = getattr(self._server, "sockets", None) or []
         if not sockets:
@@ -89,6 +157,7 @@ class ElgatoWsHost:
                 max_size=16 * 1024 * 1024,
                 ping_interval=30,
                 ping_timeout=30,
+                process_request=self._process_request,
             )
         except Exception:
             self._server_v6 = None
@@ -159,28 +228,42 @@ class ElgatoWsHost:
                 if not role:
                     if ev == "registerPlugin":
                         cid = str(msg.get("uuid") or "").strip()
-                        if not cid:
-                            continue
+                        if not cid or not self._is_registration_allowed("plugin", cid):
+                            await ws.close(code=4403, reason="Unauthorized plugin registration")
+                            return
                         role = "plugin"
                         client_id = cid
                         with self._lock:
+                            prev_ws = self._plugin_sockets.get(cid)
                             self._plugin_sockets[cid] = ws
-                        self._on_plugin_registered(cid)
+                        if prev_ws is not None and prev_ws is not ws:
+                            try:
+                                await prev_ws.close(code=4000, reason="Replaced by new plugin connection")
+                            except Exception:
+                                pass
+                        await asyncio.to_thread(self._on_plugin_registered, cid)
                         continue
                     if ev == "registerPropertyInspector":
                         cid = str(msg.get("uuid") or "").strip()
-                        if not cid:
-                            continue
+                        if not cid or not self._is_registration_allowed("pi", cid):
+                            await ws.close(code=4403, reason="Unauthorized Property Inspector registration")
+                            return
                         role = "pi"
                         client_id = cid
                         with self._lock:
+                            prev_ws = self._pi_sockets.get(cid)
                             self._pi_sockets[cid] = ws
-                        self._on_pi_registered(cid)
+                        if prev_ws is not None and prev_ws is not ws:
+                            try:
+                                await prev_ws.close(code=4000, reason="Replaced by new Property Inspector connection")
+                            except Exception:
+                                pass
+                        await asyncio.to_thread(self._on_pi_registered, cid)
                         continue
                     continue
 
                 try:
-                    self._on_message(role, client_id, msg)
+                    await asyncio.to_thread(self._on_message, role, client_id, msg)
                 except Exception:
                     pass
         except Exception:
@@ -193,7 +276,7 @@ class ElgatoWsHost:
                         self._plugin_sockets.pop(client_id, None)
                         removed = True
                 if removed:
-                    self._on_plugin_disconnected(client_id)
+                    await asyncio.to_thread(self._on_plugin_disconnected, client_id)
             elif role == "pi" and client_id:
                 removed = False
                 with self._lock:
@@ -201,7 +284,7 @@ class ElgatoWsHost:
                         self._pi_sockets.pop(client_id, None)
                         removed = True
                 if removed:
-                    self._on_pi_disconnected(client_id)
+                    await asyncio.to_thread(self._on_pi_disconnected, client_id)
 
     def send_to_plugin(self, plugin_uuid: str, payload: dict[str, Any]) -> bool:
         with self._lock:
@@ -219,7 +302,8 @@ class ElgatoWsHost:
             return False
         text = json.dumps(payload)
         try:
-            asyncio.run_coroutine_threadsafe(ws.send(text), loop)
+            fut = asyncio.run_coroutine_threadsafe(ws.send(text), loop)
+            fut.add_done_callback(lambda f: f.exception() if not f.cancelled() else None)
             return True
         except Exception:
             return False

@@ -338,8 +338,10 @@ def run_ai_prompt_action(
 
     # 1. Gather input
     user_content: Any = prompt
+    copy_key = "Cmd+C" if IS_MACOS else "Ctrl+C"
+    paste_key = "Cmd+V" if IS_MACOS else "Ctrl+V"
     if input_mode == "selection":
-        send_hotkey_fn("Ctrl+C")
+        send_hotkey_fn(copy_key)
         time.sleep(0.14)
         clip = clipboard_get()
         if not clip.strip():
@@ -359,14 +361,17 @@ def run_ai_prompt_action(
             {"type": "image_url", "image_url": {"url": img_url}},
         ]
 
-    # 2. Show brief live "Thinking..." status on the physical key
+    # 2. Show brief live "Thinking..." status on the physical key (bound to exact slot reference)
     orig_sub: str | None = None
+    target_slot: dict[str, Any] | None = None
     with engine._lock:
         slot = engine.get_active_slots_dict().get(str(slot_key))
-        if slot and isinstance(slot.get("style"), dict):
+        if slot and isinstance(slot.get("style"), dict) and slot["style"].get("subtitle") != "Thinking…":
+            target_slot = slot
             orig_sub = slot["style"].get("subtitle", "")
             slot["style"]["subtitle"] = "Thinking…"
-    engine.render_slot(slot_key)
+    if target_slot is not None:
+        engine.render_slot(slot_key)
 
     try:
         sys_default = (
@@ -380,11 +385,11 @@ def run_ai_prompt_action(
         ]
         result = chat_completion(llm_cfg, messages, model_override=model_override)
     finally:
-        if orig_sub is not None:
+        if target_slot is not None and orig_sub is not None:
             with engine._lock:
-                slot = engine.get_active_slots_dict().get(str(slot_key))
-                if slot and isinstance(slot.get("style"), dict):
-                    slot["style"]["subtitle"] = orig_sub
+                style = target_slot.get("style")
+                if isinstance(style, dict) and style.get("subtitle") == "Thinking…":
+                    style["subtitle"] = orig_sub
             engine.render_slot(slot_key)
 
     if not result:
@@ -394,7 +399,7 @@ def run_ai_prompt_action(
     if output_mode == "replace_paste":
         clipboard_set(result)
         time.sleep(0.06)
-        send_hotkey_fn("Ctrl+V")
+        send_hotkey_fn(paste_key)
         engine.push_toast("AI pasted transformed text")
         return f"Pasted: {result[:140]}"
     if output_mode == "clipboard":

@@ -252,12 +252,25 @@ def _resolve_entry_point(
     else:
         candidates.extend([raw.get("CodePathLin"), raw.get("CodePath")])
 
+    root = plugin_dir.resolve()
     code_rel = ""
+    fallback_rel = ""
     for cand in candidates:
         s = str(cand or "").strip().replace("\\", "/").lstrip("/")
-        if s:
-            code_rel = s
-            break
+        if not s:
+            continue
+        if not fallback_rel:
+            fallback_rel = s
+        try:
+            cand_target = (root / s).resolve()
+            cand_target.relative_to(root)
+            if cand_target.is_file():
+                code_rel = s
+                break
+        except ValueError:
+            continue
+    if not code_rel:
+        code_rel = fallback_rel
 
     nodejs_cfg = raw.get("Nodejs")
     nodejs_ver = ""
@@ -269,14 +282,20 @@ def _resolve_entry_point(
     if isinstance(os_list_raw, list):
         for item in os_list_raw:
             if isinstance(item, dict) and item.get("Platform"):
-                os_platforms.append(str(item["Platform"]).strip().lower())
+                plat = str(item["Platform"]).strip().lower()
+                if plat in {"macos", "darwin", "osx"}:
+                    plat = "mac"
+                elif plat in {"ubuntu", "debian", "fedora", "arch"}:
+                    plat = "linux"
+                elif plat in {"win", "win32", "win64"}:
+                    plat = "windows"
+                os_platforms.append(plat)
 
     if not code_rel:
         warnings.append("Manifest does not declare a CodePath entry point.")
         return ("", "unsupported", nodejs_ver, warnings)
 
     # Verify CodePath stays inside plugin directory
-    root = plugin_dir.resolve()
     try:
         target = (root / code_rel).resolve()
         target.relative_to(root)
@@ -285,7 +304,7 @@ def _resolve_entry_point(
         return ("", "unsupported", nodejs_ver, warnings)
 
     ext = target.suffix.lower()
-    if nodejs_ver or ext in {".js", ".mjs", ".cjs"}:
+    if ext in {".js", ".mjs", ".cjs"} or (nodejs_ver and ext not in {".exe", ".bin", ".sh", ".py", ".app", ""}):
         runtime_kind = "nodejs"
     elif ext in {".html", ".htm"}:
         runtime_kind = "html"

@@ -90,3 +90,37 @@ test('Python autosave retains new typing while an older write finishes', async (
   assert.deepEqual(calls, [edit('first'), edit('')]);
   assert.equal(saves.dirty, false);
 });
+
+test('multiple mounted Python editors preserve independent buffered drafts', async () => {
+  const published = [];
+  const saves = new SlotSaves(() => Promise.resolve(), () => {});
+  saves.bufferCode(() => {
+    published.push('editorA');
+    saves.schedule(edit('a'));
+  }, 'editor-a');
+  saves.bufferCode(() => {
+    published.push('editorB');
+    saves.schedule(edit('b', 'page2'));
+  }, 'editor-b');
+  await saves.flush();
+  assert.deepEqual(published, ['editorA', 'editorB']);
+  assert.equal(saves.dirty, false);
+});
+
+test('clearCode drops stale buffered draft and hasPendingFor tracks in-flight saves', async () => {
+  const published = [];
+  let release;
+  const wait = new Promise(resolve => { release = resolve; });
+  const saves = new SlotSaves(async () => { await wait; }, () => {});
+  saves.bufferCode(() => published.push('stale'), 'copilot-editor');
+  saves.clearCode('copilot-editor');
+  await saves.flush();
+  assert.deepEqual(published, []);
+
+  const e = edit('inflight');
+  const p = saves.schedule(e, true);
+  assert.equal(saves.hasPendingFor(e.target, e.key), true);
+  release();
+  await p;
+  assert.equal(saves.hasPendingFor(e.target, e.key), false);
+});

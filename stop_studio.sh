@@ -14,7 +14,7 @@ PIDS=""
 
 add_pid() {
     local pid="$1"
-    if [[ "$pid" =~ ^[0-9]+$ && "$pid" -ne "$$" ]]; then
+    if [[ "$pid" =~ ^[0-9]+$ && "$pid" -ne "$$" && "$pid" -ne "${PPID:-0}" ]]; then
         case " $PIDS " in
             *" $pid "*) ;;
             *) PIDS="$PIDS $pid" ;;
@@ -22,14 +22,21 @@ add_pid() {
     fi
 }
 
-# 1. Match processes running this repo's run.py or the standalone AKP153Studio binary
+# 1. Match processes running this repo's run.py (absolute or relative in SCRIPT_DIR) or standalone AKP153Studio binary
 if command -v ps >/dev/null 2>&1; then
-    while read -r pid cmd; do
+    while read -r pid comm cmd; do
         [[ -z "${pid:-}" ]] && continue
-        if [[ "$cmd" == *"$SCRIPT_DIR/run.py"* ]] || [[ "$cmd" == *"AKP153Studio"* ]]; then
+        if [[ "$cmd" == *"$SCRIPT_DIR/run.py"* ]]; then
             add_pid "$pid"
+        elif [[ "$comm" == "AKP153Studio" || "$comm" == "akp153-studio" ]]; then
+            add_pid "$pid"
+        elif [[ "$cmd" == *" run.py"* || "$cmd" == *"run.py" ]]; then
+            cwd="$(readlink -f "/proc/$pid/cwd" 2>/dev/null || true)"
+            if [[ "$cwd" == "$SCRIPT_DIR" ]]; then
+                add_pid "$pid"
+            fi
         fi
-    done < <(ps -eo pid=,args= 2>/dev/null || true)
+    done < <(ps -eo pid=,comm=,args= 2>/dev/null || true)
 fi
 
 # 2. Match listener on the configured Studio port if it belongs to AKP153 Studio / Python run.py

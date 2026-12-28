@@ -416,11 +416,11 @@ export function PluginManagerPanel({ pluginsState, onNotify }: PluginManagerPane
                         </div>
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-                        {item.repository && (
+                        {item.repository && /^https?:\/\//i.test(item.repository) && (
                           <a
                             href={item.repository}
                             target="_blank"
-                            rel="noreferrer"
+                            rel="noopener noreferrer"
                             title="Open GitHub repository"
                             className="studio-catalog-repo-link"
                           >

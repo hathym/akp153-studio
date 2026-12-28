@@ -330,22 +330,22 @@ export function ProfileManagerDialog({
             Click any name or process cell (e.g. <code>code.exe</code>, <code>obs64.exe</code>) to edit inline.
           </Dialog.Description>
 
-          {templates.length > 0 && (
-            <div className="studio-settings-tabs-wrap">
-              <LiquidTabs
-                aria-label="Profiles manager tabs"
-                className="studio-profile-tabs"
-                value={tab}
-                onValueChange={(v) => setTab(v as 'profiles' | 'templates' | 'gallery' | 'automation')}
-                options={[
-                  { value: 'profiles', label: `My Profiles (${profiles.length})`, icon: <Layers size={14} /> },
-                  { value: 'automation', label: 'Automation' },
-                  { value: 'gallery', label: 'Community', icon: <Sparkles size={14} /> },
-                  { value: 'templates', label: 'Starter Templates', icon: <Sparkles size={14} /> },
-                ]}
-              />
-            </div>
-          )}
+          <div className="studio-settings-tabs-wrap">
+            <LiquidTabs
+              aria-label="Profiles manager tabs"
+              className="studio-profile-tabs"
+              value={tab}
+              onValueChange={(v) => setTab(v as 'profiles' | 'templates' | 'gallery' | 'automation')}
+              options={[
+                { value: 'profiles', label: `My Profiles (${profiles.length})`, icon: <Layers size={14} /> },
+                { value: 'automation', label: 'Automation' },
+                { value: 'gallery', label: 'Community', icon: <Sparkles size={14} /> },
+                ...(templates.length > 0
+                  ? [{ value: 'templates', label: 'Starter Templates', icon: <Sparkles size={14} /> }]
+                  : []),
+              ]}
+            />
+          </div>
 
           {tab === 'automation' ? (
             <>

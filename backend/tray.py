@@ -20,6 +20,14 @@ STARTUP_APP_NAME = "AKP153Studio"
 MACOS_LAUNCH_AGENT_LABEL = "com.akp153studio.app"
 
 
+def _desktop_quote(arg: str) -> str:
+    """Escape an argument for a Freedesktop .desktop Exec= line (double quotes only)."""
+    escaped = arg.replace("\\", "\\\\").replace('"', '\\"').replace("$", "\\$").replace("`", "\\`").replace("%", "%%")
+    if any(c in arg for c in (' ', '\t', '"', "'", '\\', '$', '`', ';', '&', '|', '<', '>', '(', ')', '*', '?')):
+        return f'"{escaped}"'
+    return escaped
+
+
 def _linux_autostart_file() -> Path:
     xdg = os.environ.get("XDG_CONFIG_HOME", "").strip()
     base = Path(xdg).expanduser() if xdg else (Path.home() / ".config")
@@ -73,10 +81,10 @@ def set_start_with_windows(enabled: bool, project_root: Path) -> bool:
             desktop_file.parent.mkdir(parents=True, exist_ok=True)
             exe = str(get_launch_executable())
             if is_frozen():
-                exec_line = f"{shlex.quote(exe)} --no-window --tray"
+                exec_line = f"{_desktop_quote(exe)} --no-window --tray"
             else:
                 script = str((project_root / "run.py").resolve())
-                exec_line = f"{shlex.quote(exe)} {shlex.quote(script)} --no-window --tray"
+                exec_line = f"{_desktop_quote(exe)} {_desktop_quote(script)} --no-window --tray"
             desktop_file.write_text(
                 "[Desktop Entry]\n"
                 "Type=Application\n"
@@ -242,14 +250,14 @@ class StudioTray:
             return
         if sys.platform.startswith("linux") and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
             return
-        self._icon = self._build_icon()
-        if self._icon is None:
+        icon = self._build_icon()
+        if icon is None:
             return
+        self._icon = icon
 
-        def _run_safe() -> None:
+        def _run_safe(ic: Any = icon) -> None:
             try:
-                assert self._icon is not None
-                self._icon.run()
+                ic.run()
             except Exception:
                 pass
 

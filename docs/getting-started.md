@@ -31,7 +31,7 @@ Go to **Profiles > Community**, choose a layout and select **Add to My Profiles*
 ## Source prerequisites
 
 - Windows 10 or 11, Linux or macOS
-- Python 3.11 or newer and Git
+- Python 3.12 or newer (managed via [uv](https://docs.astral.sh/uv/)) and Git
 - Node.js 22 or newer for frontend development and tests. The repository includes compiled assets in `static/`. Some JavaScript plugins also require Node.js.
 
 ## Supported Hardware
@@ -68,17 +68,15 @@ cd akp153-studio
 ### Windows PowerShell
 
 ```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe run.py
+uv sync
+uv run python run.py
 ```
 
 ### Linux and macOS
 
 ```sh
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python run.py
+uv sync
+./start_studio.sh
 ```
 
 Studio starts a local server at `http://127.0.0.1:8765` and looks for a deck every two seconds. Use `run.py --browser` with the same Python executable to open the browser interface.

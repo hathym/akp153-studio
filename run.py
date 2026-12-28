@@ -66,7 +66,8 @@ def _wait_for_port(host: str, port: int, timeout: float = 8.0) -> bool:
 
 def _is_studio_already_running(host: str, port: int) -> bool:
     try:
-        with urllib.request.urlopen(f"http://{host}:{port}/api/state", timeout=0.4) as resp:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(f"http://{host}:{port}/api/state", timeout=0.4) as resp:
             return resp.status == 200
     except Exception:
         return False

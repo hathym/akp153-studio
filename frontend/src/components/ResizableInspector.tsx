@@ -23,13 +23,23 @@ export function ResizableInspector({ children }: { children: ReactNode }) {
   const clamp = (n: number) => Math.round(Math.min(maximum, Math.max(minWidth, n)));
   const width = clamp(preferred);
 
+  const selfResize = useRef(false);
+
   useLayoutEffect(() => {
     // Mercury's LiquidTabs measures its indicator only on window resize.
-    window.dispatchEvent(new Event('resize'));
+    selfResize.current = true;
+    try {
+      window.dispatchEvent(new Event('resize'));
+    } finally {
+      selfResize.current = false;
+    }
   }, [width]);
 
   useEffect(() => {
-    const resize = () => setMaximum(maxWidth());
+    const resize = () => {
+      if (selfResize.current) return;
+      setMaximum(maxWidth());
+    };
     window.addEventListener('resize', resize);
     return () => window.removeEventListener('resize', resize);
   }, []);

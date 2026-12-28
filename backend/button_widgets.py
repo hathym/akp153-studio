@@ -66,9 +66,16 @@ class ButtonWidgets:
             # At animation cadence consume the previous peak while the next read runs.
             return last, kind != "audio_meter" or stamp == -math.inf
 
+    def cached_audio_peak(self):
+        """Return latest async-sampled audio peak without blocking the caller."""
+        value, _pending = self._audio("audio_meter")
+        return value
+
     def source(self, item, uid, now):
         engine = self.engine
         kind = item["kind"]
+        if kind == "python_widget" and item.get("untrusted"):
+            return reading("REVIEW", "SCRIPT")
         if kind == "variable":
             name = str(item.get("name") or "")
             return reading(engine.variables.get(name, "--"), name)
@@ -128,12 +135,19 @@ class ButtonWidgets:
                     and not (item["kind"] == "note" and item.get("counter") is False)):
                 key = f"{uid}:widget:{ident}"
                 self.engine.widgets.handle_widget_press(item["kind"], key, item, is_long=is_long)
-                self.samples.pop(key, None)
+                with self.lock:
+                    self.samples.pop(key, None)
 
     def invalidate(self, uid: str) -> None:
         prefix = f"{uid}:widget:"
-        for key in [k for k in self.samples if k.startswith(prefix)]:
-            self.samples.pop(key, None)
+        with self.lock:
+            for key in [k for k in self.samples if k.startswith(prefix)]:
+                self.samples.pop(key, None)
+
+    def invalidate_kind(self, kind: str) -> None:
+        with self.lock:
+            for key in [k for k, entry in self.samples.items() if entry[0].get("kind") == kind]:
+                self.samples.pop(key, None)
 
     def refresh(self, key, slot):
         """Return True only when a layer changed since the last frame."""
@@ -142,7 +156,8 @@ class ButtonWidgets:
         layers = []
         for ident, item in enabled(slot):
             token = f"{uid}:widget:{ident}"
-            old = self.samples.get(token)
+            with self.lock:
+                old = self.samples.get(token)
             if old and item == old[0] and now < old[1]:
                 layers.append(old[2])
                 continue
@@ -175,10 +190,11 @@ class ButtonWidgets:
                 history = (*previous[-31:], percent)
             layer = dict(item=item, data=data, text=str(value)[:64], percent=percent, color=str(color), history=history)
             layers.append(layer)
-            self.samples[token] = (item.copy(), now + delay, layer)
-            self.samples.move_to_end(token)
-            if len(self.samples) > 512:
-                self.samples.popitem(last=False)
+            with self.lock:
+                self.samples[token] = (item.copy(), now + delay, layer)
+                self.samples.move_to_end(token)
+                if len(self.samples) > 512:
+                    self.samples.popitem(last=False)
         changed = self.frames.get(key) != layers
         self.frames[key] = layers
         return changed

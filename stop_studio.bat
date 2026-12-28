@@ -1,24 +1,24 @@
 @echo off
 setlocal
-set "STUDIO_DIR=%~dp0"
-set "PORT=8765"
+set "AKP153_STOP_DIR=%~dp0"
+set "AKP153_STOP_PORT=8765"
 
 if /i "%~1"=="--port" (
-  if not "%~2"=="" set "PORT=%~2"
+  if not "%~2"=="" set "AKP153_STOP_PORT=%~2"
 ) else if not "%~1"=="" (
-  set "PORT=%~1"
+  set "AKP153_STOP_PORT=%~1"
 )
 
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "$ErrorActionPreference = 'SilentlyContinue';" ^
-  "$port = [int]'%PORT%';" ^
-  "$dir = (Resolve-Path '%STUDIO_DIR%').Path.TrimEnd('\');" ^
+  "$port = 0; if (-not [int]::TryParse($env:AKP153_STOP_PORT, [ref]$port) -or $port -lt 1 -or $port -gt 65535) { Write-Error ('Invalid port: ' + $env:AKP153_STOP_PORT); exit 1 }" ^
+  "$dir = (Resolve-Path -LiteralPath $env:AKP153_STOP_DIR).Path.TrimEnd('\');" ^
   "$pids = New-Object System.Collections.Generic.HashSet[int];" ^
   "Get-CimInstance Win32_Process | ForEach-Object {" ^
   "  $n = ($_.Name -as [string]).ToLower();" ^
   "  $cmd = ($_.CommandLine -as [string]);" ^
   "  if ($n -eq 'akp153studio.exe') { [void]$pids.Add([int]$_.ProcessId) }" ^
-  "  elseif (($n -in @('python.exe','pythonw.exe','py.exe')) -and $cmd -match 'run\.py' -and ($cmd.IndexOf($dir, [System.StringComparison]::OrdinalIgnoreCase) -ge 0)) { [void]$pids.Add([int]$_.ProcessId) }" ^
+  "  elseif (($n -in @('python.exe','pythonw.exe','py.exe')) -and $cmd -match '(^|[\s\"''/\\])run\.py(\s|$|\"|'')' -and ($cmd.IndexOf($dir, [System.StringComparison]::OrdinalIgnoreCase) -ge 0)) { [void]$pids.Add([int]$_.ProcessId) }" ^
   "};" ^
   "$conns = Get-NetTCPConnection -LocalPort $port -State Listen;" ^
   "foreach ($c in $conns) {" ^

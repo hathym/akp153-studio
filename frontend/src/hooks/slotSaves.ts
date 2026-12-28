@@ -9,8 +9,9 @@ function id(edit: Edit) {
 }
 
 export class SlotSaves {
-  private publishDraft?: () => void;
+  private draftPublishers = new Map<string, () => void>();
   private pending = new Map<string, Edit>();
+  private inflight = new Map<string, Edit>();
   private failed = new Map<string, Failure>();
   private tail = Promise.resolve();
   private writing = 0;
@@ -24,15 +25,24 @@ export class SlotSaves {
   }
 
   get dirty() {
-    return Boolean(this.publishDraft || this.pending.size || this.writing || this.failed.size);
+    return Boolean(this.draftPublishers.size || this.pending.size || this.writing || this.failed.size);
   }
 
-  // Only the focused code editor buffers changes. Its callback schedules the
-  // final slot snapshot synchronously before navigation or Test Run can proceed.
-  bufferCode(publish: () => void) {
-    this.publishDraft = publish;
+  // Track buffered code editors by unique editor id so multiple editors
+  // mounted on the same slot never clobber one another's pending drafts.
+  bufferCode(publish: () => void, editorId = 'default') {
+    this.draftPublishers.set(editorId, publish);
     clearTimeout(this.timer);
     this.timer = setTimeout(() => { void this.flush().catch(() => {}); }, 350);
+  }
+
+  clearCode(editorId = 'default') {
+    this.draftPublishers.delete(editorId);
+  }
+
+  hasPendingFor(target: SlotTarget, key: number): boolean {
+    const editId = JSON.stringify([target, key]);
+    return this.pending.has(editId) || this.inflight.has(editId);
   }
 
   schedule(edit: Edit, immediate = false) {
@@ -44,23 +54,33 @@ export class SlotSaves {
   }
 
   flush() {
-    const publish = this.publishDraft;
-    this.publishDraft = undefined;
-    publish?.();
+    const publishers = [...this.draftPublishers.values()];
+    this.draftPublishers.clear();
+    for (const publish of publishers) {
+      publish();
+    }
     if (!this.pending.size) return this.tail;
     clearTimeout(this.timer);
     const batch = [...this.pending.values()];
     this.pending.clear();
+    for (const edit of batch) {
+      this.inflight.set(id(edit), edit);
+    }
     this.writing++;
     const task = this.tail.catch(() => {}).then(async () => {
       let error: Error | undefined;
       for (const edit of batch) {
+        const editId = id(edit);
         try {
           await this.write(edit);
-          this.failed.delete(id(edit));
+          this.failed.delete(editId);
         } catch (reason) {
           error = reason instanceof Error ? reason : new Error('Save failed');
-          this.failed.set(id(edit), { edit, message: error.message });
+          this.failed.set(editId, { edit, message: error.message });
+        } finally {
+          if (this.inflight.get(editId) === edit) {
+            this.inflight.delete(editId);
+          }
         }
       }
       this.writing--;

@@ -24,6 +24,7 @@ from .driver import AKP153Device, KEY_COUNT, SIDE_SLOTS, find_devices
 from .icon_packs import IconPackManager
 from .models import make_slot, new_id, redact_config_secrets
 from .obs_ctrl import ObsTallyMonitor
+from .paths import get_bundle_dir
 from .plugins import PluginManager
 from .renderer import (
     get_wallpaper_slice,
@@ -48,7 +49,7 @@ class StudioEngine:
 
     def __init__(self, data_dir: Path):
         self.data_dir = data_dir
-        self.project_root = data_dir.parent
+        self.project_root = get_bundle_dir()
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.icons_dir = self.data_dir / "icons"
         self.icons_dir.mkdir(parents=True, exist_ok=True)
@@ -83,11 +84,13 @@ class StudioEngine:
         self.logs: deque[dict[str, Any]] = deque(maxlen=150)
 
         # Long-press & push-to-talk runtime state
+        self._input_lock = threading.Lock()
         self._long_timers: dict[int, threading.Timer] = {}
         self._long_fired: set[int] = set()
         self._held_vks: dict[int, list[Any]] = {}
 
         self._device: Optional[AKP153Device] = None
+        self._connect_lock = threading.Lock()
         self._last_error: str = ""
         self._scan_lock = threading.Lock()
         self._scan_until = 0.0
@@ -102,6 +105,7 @@ class StudioEngine:
         self._stop_event = threading.Event()
         self._threads: list[threading.Thread] = []
         self._loop: Optional[asyncio.AbstractEventLoop] = None
+        self._ws_lock = threading.Lock()
         self._ws_clients: set[Any] = set()
         self._ws_is_local: dict[Any, bool] = {}
 
@@ -132,22 +136,29 @@ class StudioEngine:
         self._loop = loop
 
     def register_ws(self, ws: Any, *, is_local: bool = True) -> None:
-        self._ws_clients.add(ws)
-        self._ws_is_local[ws] = is_local
+        with self._ws_lock:
+            self._ws_clients.add(ws)
+            self._ws_is_local[ws] = is_local
 
     def unregister_ws(self, ws: Any) -> None:
-        self._ws_clients.discard(ws)
-        self._ws_is_local.pop(ws, None)
+        with self._ws_lock:
+            self._ws_clients.discard(ws)
+            self._ws_is_local.pop(ws, None)
 
     def _broadcast(self, msg_type: str, payload: Any) -> None:
         loop = self._loop
-        if loop is None or not self._ws_clients:
+        with self._ws_lock:
+            clients = [(ws, self._ws_is_local.get(ws, True)) for ws in self._ws_clients]
+        if loop is None or loop.is_closed() or not clients:
             return
         local_text = json.dumps({"type": msg_type, "payload": payload})
         remote_text: Optional[str] = None
+        # Do not leak admin logs or toast outputs (script stdout / AI text) to LAN Companion clients
+        skip_remote = msg_type in {"log", "toast"}
         if msg_type == "state" and isinstance(payload, dict) and isinstance(payload.get("config"), dict):
             redacted = dict(payload)
             redacted.pop("variables", None)
+            redacted["logs"] = []
             redacted["config"] = redact_config_secrets(payload["config"])
             if isinstance(redacted.get("plugins_state"), dict):
                 ps = copy.deepcopy(redacted["plugins_state"])
@@ -160,11 +171,13 @@ class StudioEngine:
             if isinstance(ps.get("runtime"), dict):
                 ps["runtime"]["ws_port"] = 0
             remote_text = json.dumps({"type": msg_type, "payload": ps})
-        for ws in list(self._ws_clients):
+        for ws, is_local in clients:
+            if not is_local and skip_remote:
+                continue
             try:
-                is_local = self._ws_is_local.get(ws, True)
                 text = local_text if (is_local or remote_text is None) else remote_text
-                asyncio.run_coroutine_threadsafe(ws.send_text(text), loop)
+                fut = asyncio.run_coroutine_threadsafe(ws.send_text(text), loop)
+                fut.add_done_callback(lambda f: f.exception() if not f.cancelled() else None)
             except Exception:
                 pass
 
@@ -457,7 +470,7 @@ class StudioEngine:
             prof = self.get_active_profile()
             page_idx = self.get_active_page_index()
             page = prof["pages"][page_idx]
-            peak = get_master_audio_peak() if kind == "audio_meter" else None
+            peak = self.button_widgets.cached_audio_peak() if kind == "audio_meter" else None
             wdata = self.widgets.get_render_data(
                 kind,
                 uid,
@@ -553,9 +566,15 @@ class StudioEngine:
             slots = self.get_active_slots_dict()
             slot = slots.get(str(slot_key))
             if slot:
-                slot["style"]["title"] = str(title)
+                style_key = "style_on" if (
+                    slot.get("toggle_enabled")
+                    and self.toggle_states.get(self.slot_uid(slot_key), False)
+                    and isinstance(slot.get("style_on"), dict)
+                ) else "style"
+                style = slot.setdefault(style_key, {})
+                style["title"] = str(title)
                 if subtitle is not None:
-                    slot["style"]["subtitle"] = str(subtitle)
+                    style["subtitle"] = str(subtitle)
         self.render_slot(slot_key, force_hw=True)
         self._broadcast("state", self.get_full_state())
 
@@ -564,9 +583,15 @@ class StudioEngine:
             slots = self.get_active_slots_dict()
             slot = slots.get(str(slot_key))
             if slot:
+                style_key = "style_on" if (
+                    slot.get("toggle_enabled")
+                    and self.toggle_states.get(self.slot_uid(slot_key), False)
+                    and isinstance(slot.get("style_on"), dict)
+                ) else "style"
+                style = slot.setdefault(style_key, {})
                 for k, v in kwargs.items():
                     if v is not None:
-                        slot["style"][k] = v
+                        style[k] = v
         self.render_slot(slot_key, force_hw=True)
         self._broadcast("state", self.get_full_state())
 
@@ -624,9 +649,11 @@ class StudioEngine:
                 return
             config_store._write(self.variables_path, json.dumps(next_values).encode())
             self.variables = next_values
+            self.button_widgets.invalidate_kind("variable")
             affected = [int(key) for key, slot in self.get_active_slots_dict().items()
                         if any("{{" in str((slot.get(style) or {}).get(field, ""))
-                               for style in ("style", "style_on") for field in ("title", "subtitle"))]
+                               for style in ("style", "style_on") for field in ("title", "subtitle"))
+                        or any(w.get("kind") == "variable" for _, w in enabled_widgets(slot))]
         for key in affected:
             self.render_slot(key, force_hw=True)
         self._broadcast("state", self.get_full_state())
@@ -1123,6 +1150,7 @@ class StudioEngine:
     # --- Hardware Background Loops ---
     def _handle_device_error(self, exc: Exception) -> None:
         self._last_error = str(exc)
+        self._release_all_held_keys()
         dev = self._device
         self._device = None
         if dev is not None:
@@ -1134,42 +1162,65 @@ class StudioEngine:
         self._broadcast("device", self.device_status())
 
     def _try_connect(self) -> bool:
-        prior_error = self._scan_error or self._last_error
-        devices = self._scan_devices(refresh=True)
-        if not devices:
-            self._last_error = ""
-            if prior_error != self._scan_error:
-                self._broadcast("device", self.device_status())
-            return False
-        pref = str(self.config.get("preferred_device_serial") or "").strip()
-        chosen = next((d for d in devices if d.serial == pref), devices[0]) if pref else devices[0]
-        dev = AKP153Device(chosen)
-        try:
-            dev.open()
-            dev.clear_all()
-            dev.set_brightness(self.config.get("brightness", 80))
-            self._device = dev
-            self._last_error = ""
-            self._asleep = False
-            self.add_log("ok", f"Connected to {dev.info.name} (SN: {dev.info.serial})")
-            self.render_all(force_hw=True)
-            self._broadcast("device", self.device_status())
-            return True
-        except Exception as exc:
-            self._last_error = str(exc)
-            if self._device is dev:
-                self._device = None
-            if prior_error != self._last_error:
-                self._broadcast("device", self.device_status())
+        with self._connect_lock:
+            if self._device is not None and self._device.is_open:
+                return True
+            prior_error = self._scan_error or self._last_error
+            devices = self._scan_devices(refresh=True)
+            if not devices:
+                self._last_error = ""
+                if prior_error != self._scan_error:
+                    self._broadcast("device", self.device_status())
+                return False
+            pref = str(self.config.get("preferred_device_serial") or "").strip()
+            chosen = next((d for d in devices if d.serial == pref), devices[0]) if pref else devices[0]
+            dev = AKP153Device(chosen)
             try:
-                dev.close()
+                dev.open()
+                dev.clear_all()
+                dev.set_brightness(self.config.get("brightness", 80))
+                self._device = dev
+                self._last_error = ""
+                self._asleep = False
+                self.add_log("ok", f"Connected to {dev.info.name} (SN: {dev.info.serial})")
+                self.render_all(force_hw=True)
+                self._broadcast("device", self.device_status())
+                return True
+            except Exception as exc:
+                self._last_error = str(exc)
+                if self._device is dev:
+                    self._device = None
+                if prior_error != self._last_error:
+                    self._broadcast("device", self.device_status())
+                try:
+                    dev.close()
+                except Exception:
+                    pass
+                return False
+
+    def _release_all_held_keys(self) -> None:
+        with self._input_lock:
+            held = list(self._held_vks.values())
+            self._held_vks.clear()
+            timers = list(self._long_timers.values())
+            self._long_timers.clear()
+            self._long_fired.clear()
+            self.pressed_keys.clear()
+        for t in timers:
+            try:
+                t.cancel()
             except Exception:
                 pass
-            return False
+        for vks in held:
+            try:
+                send_hotkey_up(vks)
+            except Exception:
+                pass
 
     def _handle_physical_key(self, key: int, is_pressed: bool) -> None:
         if is_pressed:
-            self.pressed_keys.add(key)
+            with self._input_lock:
+                self.pressed_keys.add(key)
             self._broadcast("key_event", {"key": key, "pressed": True})
             self.render_slot(key)
 
@@ -1204,7 +1255,8 @@ class StudioEngine:
                 try:
                     self.button_widgets.press(slot_cfg, self.slot_uid(key), False)
                     vks = send_hotkey_down(str((act.get("params") or {}).get("keys") or ""))
-                    self._held_vks[key] = vks
+                    with self._input_lock:
+                        self._held_vks[key] = vks
                     self.add_log("info", f"[hold] Held {act['params'].get('keys')}")
                 except Exception as exc:
                     self.add_log("error", f"[hold] {exc}")
@@ -1218,25 +1270,30 @@ class StudioEngine:
             )
             if needs_long and not self._asleep:
                 ms = max(250, min(3000, int(slot_cfg.get("long_press_ms") or 500)))
-                self._long_fired.discard(key)
-                old_t = self._long_timers.pop(key, None)
-                if old_t:
-                    old_t.cancel()
-
                 def _on_long(k: int = key) -> None:
-                    self._long_timers.pop(k, None)
-                    if k in self.pressed_keys:
-                        self._long_fired.add(k)
+                    should_fire = False
+                    with self._input_lock:
+                        self._long_timers.pop(k, None)
+                        if k in self.pressed_keys:
+                            self._long_fired.add(k)
+                            should_fire = True
+                    if should_fire:
                         self.trigger_slot(k, source="deck", is_long=True)
 
                 t = threading.Timer(ms / 1000.0, _on_long)
                 t.daemon = True
-                self._long_timers[key] = t
+                with self._input_lock:
+                    self._long_fired.discard(key)
+                    old_t = self._long_timers.pop(key, None)
+                    self._long_timers[key] = t
+                if old_t:
+                    old_t.cancel()
                 t.start()
             else:
                 self.trigger_slot(key, source="deck", is_long=False)
         else:
-            self.pressed_keys.discard(key)
+            with self._input_lock:
+                self.pressed_keys.discard(key)
             self._broadcast("key_event", {"key": key, "pressed": False})
             self.render_slot(key)
 
@@ -1251,7 +1308,8 @@ class StudioEngine:
                 return
 
             # Release Push-to-Talk held hotkey if active
-            vks = self._held_vks.pop(key, None)
+            with self._input_lock:
+                vks = self._held_vks.pop(key, None)
             if vks:
                 try:
                     send_hotkey_up(vks)
@@ -1259,13 +1317,18 @@ class StudioEngine:
                     pass
                 return
 
-            # If a long-press timer was still pending, cancel it and fire short press
-            pending = self._long_timers.pop(key, None)
+            # If a long-press timer was still pending, cancel it and fire short press atomically
+            fire_short = False
+            with self._input_lock:
+                pending = self._long_timers.pop(key, None)
+                already_fired = key in self._long_fired
+                self._long_fired.discard(key)
+                if pending is not None and not already_fired:
+                    fire_short = True
             if pending is not None:
                 pending.cancel()
-                if key not in self._long_fired:
-                    self.trigger_slot(key, source="deck", is_long=False)
-            self._long_fired.discard(key)
+            if fire_short:
+                self.trigger_slot(key, source="deck", is_long=False)
 
     def _hid_loop(self) -> None:
         while not self._stop_event.is_set():
@@ -1307,16 +1370,19 @@ class StudioEngine:
                 pass
 
             # Poll ApplicationsToMonitor for active Elgato plugins every 2 seconds
-            if tick_n % 2 == 0 and any(m.get_monitored_apps_for_current_os() for m in self.plugins.manifests.values()):
-                try:
-                    names = {
-                        str(p.info["name"]).lower()
-                        for p in psutil.process_iter(["name"])
-                        if p.info and p.info.get("name")
-                    }
-                    self.plugins.check_monitored_apps(names)
-                except Exception:
-                    pass
+            if tick_n % 2 == 0:
+                with self.plugins._lock:
+                    has_monitored = any(m.get_monitored_apps_for_current_os() for m in self.plugins.manifests.values())
+                if has_monitored:
+                    try:
+                        names = {
+                            str(p.info["name"]).lower()
+                            for p in psutil.process_iter(["name"])
+                            if p.info and p.info.get("name")
+                        }
+                        self.plugins.check_monitored_apps(names)
+                    except Exception:
+                        pass
 
             with self._lock:
                 slots = self.get_active_slots_dict()
@@ -1400,14 +1466,12 @@ class StudioEngine:
 
     def stop(self) -> None:
         self._stop_event.set()
+        self._release_all_held_keys()
         self.obs_tally.stop()
         try:
             self.plugins.stop()
         except Exception:
             pass
-        for t in list(self._long_timers.values()):
-            t.cancel()
-        self._long_timers.clear()
         cur = threading.current_thread()
         for t in list(self._threads):
             if t is not cur and t.is_alive():

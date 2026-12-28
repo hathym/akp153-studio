@@ -14,19 +14,6 @@ interface PluginPropertyInspectorProps {
   onOpenPluginManager?: () => void;
 }
 
-type ConnectSocketFn = (
-  inPort: string | number,
-  inUUID: string,
-  inRegisterEvent: string,
-  inInfo: string,
-  inActionInfo: string,
-) => void;
-
-interface ElgatoPiWindow extends Window {
-  connectOpenActionSocket?: ConnectSocketFn;
-  connectElgatoStreamDeckSocket?: ConnectSocketFn;
-}
-
 export function PluginPropertyInspector({
   plugin,
   actionDef,
@@ -46,7 +33,6 @@ export function PluginPropertyInspector({
   const [frameHeight, setFrameHeight] = useState(260);
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
-  const resizeObsRef = useRef<ResizeObserver | null>(null);
 
   useEffect(() => {
     setJsonDraft(JSON.stringify(settings || {}, null, 2));
@@ -62,8 +48,9 @@ export function PluginPropertyInspector({
 
   useEffect(() => {
     let cancelled = false;
-    if (!plugin.id || !actionDef?.uuid || !contextId) return;
+    setBootstrap(null);
     setBootError('');
+    if (!plugin.id || !actionDef?.uuid || !contextId) return;
     studioApi
       .getPluginPiBootstrap(plugin.id, {
         action_uuid: actionDef.uuid,
@@ -82,64 +69,34 @@ export function PluginPropertyInspector({
     return () => {
       cancelled = true;
     };
-    // Re-bootstrap only when context/action/plugin/reload changes (not on every setting keystroke)
+    // Re-bootstrap only when context/action/plugin/slot/reload changes (not on every setting keystroke)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [plugin.id, actionDef?.uuid, contextId, reloadSeq]);
+  }, [plugin.id, actionDef?.uuid, contextId, slotKey, reloadSeq]);
 
   useEffect(() => {
-    return () => {
-      resizeObsRef.current?.disconnect();
+    const onMessage = (ev: MessageEvent) => {
+      if (ev.source !== iframeRef.current?.contentWindow) return;
+      const msg = ev.data as { type?: string; height?: number } | null;
+      if (msg?.type === 'akp153-pi-height' && typeof msg.height === 'number' && Number.isFinite(msg.height)) {
+        setFrameHeight(Math.max(180, Math.min(720, Math.round(msg.height) + 12)));
+      }
     };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
   }, []);
 
   const connectIframeSocket = useCallback(() => {
     const iframe = iframeRef.current;
-    if (!iframe || !bootstrap || !bootstrap.port) return;
-    try {
-      const win = iframe.contentWindow as ElgatoPiWindow | null;
-      if (!win) return;
-
-      const infoStr = JSON.stringify(bootstrap.info);
-      const actionInfoStr = JSON.stringify(bootstrap.action_info);
-
-      // OpenAction PIs expose `connectOpenActionSocket`; Elgato PIs expose `connectElgatoStreamDeckSocket`.
-      const invoke = (attempt = 0) => {
-        const fn =
-          typeof win.connectOpenActionSocket === 'function'
-            ? win.connectOpenActionSocket
-            : typeof win.connectElgatoStreamDeckSocket === 'function'
-              ? win.connectElgatoStreamDeckSocket
-              : null;
-        if (fn) {
-          fn(
-            String(bootstrap.port),
-            bootstrap.uuid,
-            bootstrap.register_event,
-            infoStr,
-            actionInfoStr,
-          );
-        } else if (attempt < 15) {
-          window.setTimeout(() => invoke(attempt + 1), 80);
-        }
-      };
-      invoke(0);
-
-      // Observe document height so PI expands cleanly inside inspector
-      resizeObsRef.current?.disconnect();
-      const doc = iframe.contentDocument;
-      if (doc?.body && typeof ResizeObserver !== 'undefined') {
-        const updateHeight = () => {
-          const h = Math.max(180, Math.min(720, doc.documentElement.scrollHeight || doc.body.scrollHeight || 260));
-          setFrameHeight(h + 12);
-        };
-        updateHeight();
-        const obs = new ResizeObserver(updateHeight);
-        obs.observe(doc.body);
-        resizeObsRef.current = obs;
-      }
-    } catch {
-      // Ignore cross-frame access errors
-    }
+    if (!iframe?.contentWindow || !bootstrap || !bootstrap.port) return;
+    const args = [
+      String(bootstrap.port),
+      bootstrap.uuid,
+      bootstrap.register_event,
+      JSON.stringify(bootstrap.info),
+      JSON.stringify(bootstrap.action_info),
+    ];
+    // Sandboxed iframe has an opaque origin; use the server-injected postMessage bridge.
+    iframe.contentWindow.postMessage({ type: 'akp153-pi-connect', args }, '*');
   }, [bootstrap]);
 
   const handleApplyJson = () => {
@@ -231,6 +188,7 @@ export function PluginPropertyInspector({
             ref={iframeRef}
             title={`${plugin.name} Property Inspector`}
             src={piUrl}
+            sandbox="allow-scripts allow-forms"
             className="studio-pi-iframe"
             style={{ height: frameHeight }}
             onLoad={connectIframeSocket}

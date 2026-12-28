@@ -23,15 +23,20 @@ export function ImageCropDialog({ file, onCancel, onConfirm }: ImageCropDialogPr
       setImgEl(null);
       return;
     }
+    let cancelled = false;
     const url = URL.createObjectURL(file);
     const img = new Image();
     img.onload = () => {
+      if (cancelled) return;
       setImgEl(img);
       setZoom(1);
       setOffset({ x: 0, y: 0 });
     };
     img.src = url;
-    return () => URL.revokeObjectURL(url);
+    return () => {
+      cancelled = true;
+      URL.revokeObjectURL(url);
+    };
   }, [file]);
 
   const drawToCanvas = (canvas: HTMLCanvasElement, size: number) => {
@@ -57,7 +62,8 @@ export function ImageCropDialog({ file, onCancel, onConfirm }: ImageCropDialogPr
     if (canvas && imgEl) {
       drawToCanvas(canvas, PREVIEW_SIZE);
     }
-  });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [imgEl, zoom, offset]);
 
   const handlePointerDown = (e: PointerEvent<HTMLCanvasElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);

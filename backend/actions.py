@@ -255,12 +255,26 @@ _EVDEV_CODE_MAP: dict[str, int] = {
 
 # Soundboard active audio handles (Windows MCI aliases / Linux Popen processes)
 _sound_lock = threading.Lock()
+_sound_seq = 0
 _active_sound_aliases: list[str] = []
 _active_sound_procs: list[subprocess.Popen[Any]] = []
 
 
 def _parse_hotkey_tokens(combo: str) -> list[str]:
-    return [p.strip().lower() for p in combo.replace("-", "+").split("+") if p.strip()]
+    text = combo.strip()
+    if not text:
+        return []
+    if text in {"-", "+"}:
+        return [text]
+    if "+" in text:
+        # Support literal trailing/doubled '+' (e.g. "Ctrl++") while preserving literal '-' (e.g. "Ctrl+-")
+        placeholder = "\x00PLUS\x00"
+        normalized = text.replace("++", f"+{placeholder}")
+        if normalized.endswith("+"):
+            normalized = normalized[:-1] + f"+{placeholder}"
+        parts = [p.strip().lower() for p in normalized.split("+") if p.strip()]
+        return ["+" if p == placeholder.lower() else p for p in parts]
+    return [p.strip().lower() for p in text.split("-") if p.strip()]
 
 
 def _send_vk(vk: int, key_up: bool = False) -> None:
@@ -953,9 +967,11 @@ def type_unicode_text(text: str) -> str:
                 events.append(_INPUT(type=INPUT_KEYBOARD, ii=_INPUT_UNION(ki=_KEYBDINPUT(wVk=0x0D, wScan=0, dwFlags=0, time=0, dwExtraInfo=0))))
                 events.append(_INPUT(type=INPUT_KEYBOARD, ii=_INPUT_UNION(ki=_KEYBDINPUT(wVk=0x0D, wScan=0, dwFlags=KEYEVENTF_KEYUP, time=0, dwExtraInfo=0))))
                 continue
-            code = ord(ch)
-            events.append(_INPUT(type=INPUT_KEYBOARD, ii=_INPUT_UNION(ki=_KEYBDINPUT(wVk=0, wScan=code, dwFlags=KEYEVENTF_UNICODE, time=0, dwExtraInfo=0))))
-            events.append(_INPUT(type=INPUT_KEYBOARD, ii=_INPUT_UNION(ki=_KEYBDINPUT(wVk=0, wScan=code, dwFlags=KEYEVENTF_UNICODE | KEYEVENTF_KEYUP, time=0, dwExtraInfo=0))))
+            utf16 = ch.encode("utf-16-le")
+            for i in range(0, len(utf16), 2):
+                code = int.from_bytes(utf16[i : i + 2], "little")
+                events.append(_INPUT(type=INPUT_KEYBOARD, ii=_INPUT_UNION(ki=_KEYBDINPUT(wVk=0, wScan=code, dwFlags=KEYEVENTF_UNICODE, time=0, dwExtraInfo=0))))
+                events.append(_INPUT(type=INPUT_KEYBOARD, ii=_INPUT_UNION(ki=_KEYBDINPUT(wVk=0, wScan=code, dwFlags=KEYEVENTF_UNICODE | KEYEVENTF_KEYUP, time=0, dwExtraInfo=0))))
         arr = (_INPUT * len(events))(*events)
         _user32.SendInput(len(events), arr, ctypes.sizeof(_INPUT))
         return f"Typed {len(text)} characters"
@@ -1033,11 +1049,22 @@ def play_sound_file(path_str: str, *, volume: int = 100, overlap: bool = True) -
     vol_pct = max(0, min(100, int(volume)))
 
     if IS_WINDOWS:
-        alias = f"akp_snd_{int(time.time() * 1000) % 1000000}"
-        _winmm.mciSendStringW(f'open "{p}" alias {alias}', None, 0, None)
+        global _sound_seq
+        path_text = str(p.resolve())
+        if any(c in path_text for c in ('"', "\r", "\n", "\x00")):
+            raise ValueError("Audio file path contains unsupported characters")
+        with _sound_lock:
+            _sound_seq += 1
+            alias = f"akp_snd_{_sound_seq}"
+        err = _winmm.mciSendStringW(f'open "{path_text}" alias {alias}', None, 0, None)
+        if err != 0:
+            raise RuntimeError(f"Failed to open audio file (MCI error {err})")
         vol_mci = vol_pct * 10
         _winmm.mciSendStringW(f"setaudio {alias} volume to {vol_mci}", None, 0, None)
-        _winmm.mciSendStringW(f"play {alias}", None, 0, None)
+        play_err = _winmm.mciSendStringW(f"play {alias}", None, 0, None)
+        if play_err != 0:
+            _winmm.mciSendStringW(f"close {alias}", None, 0, None)
+            raise RuntimeError(f"Failed to play audio file (MCI error {play_err})")
         with _sound_lock:
             _active_sound_aliases.append(alias)
             if len(_active_sound_aliases) > 24:
@@ -1209,8 +1236,8 @@ def execute_action(
             script_path = Path(params.get("file", "")).expanduser()
             if not script_path.is_file():
                 raise FileNotFoundError(f"Python file not found: {script_path}")
-            args_str = params.get("args", "")
-            extra_args = args_str.split() if args_str else []
+            args_str = str(params.get("args") or "")
+            extra_args = shlex.split(args_str, posix=not IS_WINDOWS) if args_str.strip() else []
             if is_frozen():
                 cmd = [str(get_launch_executable()), "--run-script", str(script_path)] + extra_args
             else:
@@ -1228,8 +1255,11 @@ def execute_action(
         if not code.strip():
             return "Empty Python code"
         buf = io.StringIO()
+        def _safe_print(*args: Any, sep: str = " ", end: str = "\n", **_kw: Any) -> None:
+            buf.write(sep.join(str(a) for a in args) + end)
         ns: dict[str, Any] = {
             "__name__": "__akp153__",
+            "print": _safe_print,
             "slot": slot_key,
             "toggled": toggled,
             "httpx": httpx,
@@ -1252,8 +1282,7 @@ def execute_action(
                 engine.config.get("llm") or {}, prompt, system=system, model=model
             ),
         }
-        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
-            exec(compile(code, f"<akp153:slot-{slot_key}>", "exec"), ns, ns)
+        exec(compile(code, f"<akp153:slot-{slot_key}>", "exec"), ns, ns)
         out = buf.getvalue().strip()
         return out[:400] if out else "Python executed cleanly"
 
@@ -1320,12 +1349,13 @@ def execute_action(
             return "No target specified"
         if IS_WINDOWS:
             if args:
-                subprocess.Popen(f'"{target}" {args}', shell=True)
+                argv = [target, *shlex.split(args, posix=False)]
+                subprocess.Popen(argv, creationflags=_NO_WINDOW)
             else:
                 try:
                     os.startfile(target)  # type: ignore[attr-defined]
                 except OSError:
-                    subprocess.Popen(target, shell=True)
+                    subprocess.Popen(shlex.split(target, posix=False), creationflags=_NO_WINDOW)
         elif IS_MACOS:
             expanded = os.path.expanduser(target)
             if os.path.exists(expanded) and not expanded.endswith(".app"):
@@ -1353,7 +1383,10 @@ def execute_action(
             elif shutil.which("xdg-open"):
                 subprocess.Popen(["xdg-open", expanded], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
             else:
-                subprocess.Popen(target, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+                argv = shlex.split(target)
+                if not argv:
+                    raise ValueError("No target specified")
+                subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         return f"Opened: {target}"
 
     if atype == "open_url":

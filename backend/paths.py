@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -32,7 +33,13 @@ def get_launch_executable() -> Path:
         # Under Nuitka --onefile, sys.argv[0] points to the outer standalone .exe
         # (whereas sys.executable may point inside the extracted cache directory).
         raw = sys.argv[0] if sys.argv and sys.argv[0] else sys.executable
-        return Path(raw).resolve()
+        cand = Path(raw)
+        if not cand.is_file() and not cand.is_absolute():
+            found = shutil.which(raw)
+            if found:
+                return Path(found).resolve()
+            return Path(sys.executable).resolve()
+        return cand.resolve()
     exe = Path(sys.executable).resolve()
     pythonw = exe.with_name("pythonw.exe")
     return pythonw if pythonw.is_file() else exe

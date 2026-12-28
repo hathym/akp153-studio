@@ -43,7 +43,11 @@ export function ButtonWidgetEditor({ widgets, onChange, draft }: Props) {
   const numeric = (key: keyof ButtonWidget, label: string, fallback?: number, min?: number, max?: number, step = 1) =>
     <label>{label}<input type="number" step={step} min={min} max={max} placeholder="Off"
       value={w[key] as number ?? fallback ?? ''}
-      onChange={e => patch({ [key]: e.target.value === '' ? undefined : e.target.valueAsNumber })} /></label>;
+      onChange={e => {
+        if (e.target.value === '') return patch({ [key]: undefined });
+        const num = e.target.valueAsNumber;
+        if (Number.isFinite(num)) patch({ [key]: num });
+      }} /></label>;
   const text = (key: keyof ButtonWidget, label: string, placeholder: string) =>
     <label>{label}<input value={String(w[key] ?? '')} placeholder={placeholder}
       onChange={e => patch({ [key]: e.target.value })} /></label>;
@@ -100,7 +104,7 @@ export function ButtonWidgetEditor({ widgets, onChange, draft }: Props) {
       {w.kind.startsWith('obs_') && <Text size="xs" tone="muted">Enable OBS tally in Settings to receive live status.</Text>}
       {w.kind === 'python_widget' && <>
         <Text size="xs" tone="muted">{draft ? 'Review this script before adding it. It runs locally with your permissions whenever the key is visible.' : 'Only use trusted code. Visible scripts run automatically. Set value, subtitle and optional pct.'}</Text>
-        <PythonCodeEditor mode="widget" value={w.code ?? ''} onChange={code => patch({ code })} />
+        <PythonCodeEditor mode="widget" editorKey={w.id ?? String(index)} value={w.code ?? ''} onChange={code => patch({ code })} />
       </>}
       {meter && <Text size="xs" tone="muted">Meters use numeric values. Text falls back to a badge. Network speed uses KiB/s and recording time uses seconds.</Text>}
       <div className="widget-grid">

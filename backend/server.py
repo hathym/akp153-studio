@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hmac
 import io
+import ipaddress
 import json
 import mimetypes
 import re
@@ -13,8 +14,10 @@ import sys
 import webbrowser
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import urlparse
 
 import httpx
+from PIL import Image
 import segno
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
@@ -84,9 +87,65 @@ _LAN_COMPANION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 
 def _is_localhost(host: str | None) -> bool:
     if not host:
-        return True
+        return False
     h = host.strip().lower()
-    return h in {"127.0.0.1", "::1", "localhost", "testclient"}
+    if h in {"localhost", "testclient"}:
+        return True
+    if h.startswith("[") and h.endswith("]"):
+        h = h[1:-1]
+    try:
+        addr = ipaddress.ip_address(h)
+        if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+            addr = addr.ipv4_mapped
+        return addr.is_loopback
+    except ValueError:
+        return False
+
+
+def _extract_host_name(host_header: str | None) -> str:
+    raw = (host_header or "").strip()
+    if not raw:
+        return ""
+    try:
+        parsed = urlparse(f"http://{raw}")
+        return (parsed.hostname or "").lower()
+    except ValueError:
+        return ""
+
+
+def _is_allowed_host_header(host_header: str | None) -> bool:
+    """Reject DNS-rebinding Host headers (allow localhost, IP literals, .local, and Starlette testserver)."""
+    name = _extract_host_name(host_header)
+    if not name:
+        return True
+    if name in {"localhost", "testserver"} or name.endswith(".localhost") or name.endswith(".local"):
+        return True
+    try:
+        ipaddress.ip_address(name)
+        return True
+    except ValueError:
+        return False
+
+
+def _is_allowed_origin(origin: str | None, host_header: str | None) -> bool:
+    """Verify Origin matches the request Host (with localhost/loopback equivalence)."""
+    if not origin:
+        return True
+    if origin.strip().lower() == "null":
+        return False
+    try:
+        parsed = urlparse(origin)
+    except ValueError:
+        return False
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        return False
+    orig_host = parsed.hostname.lower()
+    req_host = _extract_host_name(host_header)
+    if not req_host:
+        return _is_localhost(orig_host)
+    if orig_host == req_host:
+        return True
+    return _is_localhost(orig_host) and _is_localhost(req_host)
 
 
 def _valid_companion_token(provided: str | None) -> bool:
@@ -96,16 +155,76 @@ def _valid_companion_token(provided: str | None) -> bool:
     return hmac.compare_digest(provided.strip(), expected)
 
 
+async def _read_upload_limited(upload: object, max_bytes: int) -> bytes:
+    buf = bytearray()
+    while True:
+        chunk = await upload.read(65536)  # type: ignore[attr-defined]
+        if not chunk:
+            break
+        if len(buf) + len(chunk) > max_bytes:
+            raise ValueError("UPLOAD_TOO_LARGE")
+        buf.extend(chunk)
+    return bytes(buf)
+
+
+def _mark_slot_python_widgets_untrusted(slot: object) -> None:
+    if not isinstance(slot, dict):
+        return
+    for field in ("action", "action_on", "action_long"):
+        act = slot.get(field)
+        if isinstance(act, dict) and act.get("type") == "widget":
+            params = act.get("params")
+            if isinstance(params, dict) and params.get("kind") == "python_widget":
+                params["untrusted"] = True
+    if isinstance(slot.get("widgets"), list):
+        for layer in slot["widgets"]:
+            if isinstance(layer, dict) and layer.get("kind") == "python_widget":
+                layer["untrusted"] = True
+    if isinstance(slot.get("folder_slots"), dict):
+        for child in slot["folder_slots"].values():
+            _mark_slot_python_widgets_untrusted(child)
+
+
+def _clear_slot_python_widgets_untrusted(slot: object) -> None:
+    if not isinstance(slot, dict):
+        return
+    for field in ("action", "action_on", "action_long"):
+        act = slot.get(field)
+        if isinstance(act, dict) and act.get("type") == "widget":
+            params = act.get("params")
+            if isinstance(params, dict):
+                params.pop("untrusted", None)
+    if isinstance(slot.get("widgets"), list):
+        for layer in slot["widgets"]:
+            if isinstance(layer, dict):
+                layer.pop("untrusted", None)
+    if isinstance(slot.get("folder_slots"), dict):
+        for child in slot["folder_slots"].values():
+            _clear_slot_python_widgets_untrusted(child)
+
+
 class LanSecurityMiddleware(BaseHTTPMiddleware):
-    """Enforce localhost-only admin access and pairing-token auth for LAN Companion clients."""
+    """Enforce Host/Origin CSRF protection, localhost-only admin access, and LAN pairing-token auth."""
 
     async def dispatch(self, request: Request, call_next):
+        host_header = request.headers.get("host")
+        if not _is_allowed_host_header(host_header):
+            return JSONResponse({"error": "Invalid Host header"}, status_code=403)
+
+        method = request.method.upper()
+        if method in {"POST", "PUT", "PATCH", "DELETE"}:
+            sec_fetch_site = (request.headers.get("sec-fetch-site") or "").strip().lower()
+            if sec_fetch_site == "cross-site":
+                return JSONResponse({"error": "Cross-site request blocked"}, status_code=403)
+            origin = request.headers.get("origin")
+            if origin and not _is_allowed_origin(origin, host_header):
+                return JSONResponse({"error": "Cross-origin request blocked"}, status_code=403)
+
         client_host = request.client.host if request.client else None
         if _is_localhost(client_host):
             return await call_next(request)
 
         path = request.url.path
-        method = request.method.upper()
 
         # Static shell & assets remain accessible so the companion SPA can load
         if method == "GET" and (
@@ -205,7 +324,7 @@ async def api_diagnostics(request: Request) -> JSONResponse:
 
 
 async def api_state(request: Request) -> JSONResponse:
-    state = engine.get_full_state()
+    state = await asyncio.to_thread(engine.get_full_state)
     state["meta"] = _meta_payload()
     client_host = request.client.host if request.client else None
     if not _is_localhost(client_host):
@@ -217,16 +336,22 @@ async def api_put_slot(request: Request) -> JSONResponse:
     key = int(request.path_params["key"])
     if not (0 <= key < KEY_COUNT):
         return JSONResponse({"error": "Invalid slot key"}, status_code=400)
-    data = await request.json()
+    try:
+        data = await request.json()
+    except Exception:
+        return JSONResponse({"error": "Invalid JSON body"}, status_code=400)
     target = None
     if isinstance(data, dict) and "target" in data:
         target = data["target"]
         data = data.get("slot")
         if not isinstance(target, dict) or not isinstance(data, dict):
             return JSONResponse({"error": "Invalid slot edit"}, status_code=400)
+    if not isinstance(data, dict):
+        return JSONResponse({"error": "Invalid slot payload"}, status_code=400)
+    _clear_slot_python_widgets_untrusted(data)
     try:
         config_store.check_slots({str(key): data})
-        engine.update_slot(key, data, target=target)
+        await asyncio.to_thread(engine.update_slot, key, data, target=target)
     except StaleSlotError as exc:
         return JSONResponse({"error": str(exc)}, status_code=409)
     except (ValueError, RecursionError) as exc:
@@ -240,7 +365,10 @@ async def api_delete_slot(request: Request) -> JSONResponse:
     key = int(request.path_params["key"])
     if not (0 <= key < KEY_COUNT):
         return JSONResponse({"error": "Invalid slot key"}, status_code=400)
-    engine.update_slot(key, None)
+    try:
+        await asyncio.to_thread(engine.update_slot, key, None)
+    except OSError:
+        return JSONResponse({"error": "Cannot save the key. Check disk space and permissions."}, status_code=500)
     return JSONResponse({"ok": True})
 
 
@@ -286,13 +414,21 @@ async def api_locate_slot(request: Request) -> JSONResponse:
 
 
 async def api_swap_slots(request: Request) -> JSONResponse:
-    body = await request.json()
-    src = int(body["src"])
-    dst = int(body["dst"])
-    copy_mode = bool(body.get("copy", False))
+    try:
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise ValueError("Expected an object")
+        src = int(body["src"])
+        dst = int(body["dst"])
+        copy_mode = bool(body.get("copy", False))
+    except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+        return JSONResponse({"error": "Invalid slot indices"}, status_code=400)
     if not (0 <= src < KEY_COUNT and 0 <= dst < KEY_COUNT):
         return JSONResponse({"error": "Invalid slot indices"}, status_code=400)
-    engine.swap_slots(src, dst, copy_mode=copy_mode)
+    try:
+        await asyncio.to_thread(engine.swap_slots, src, dst, copy_mode=copy_mode)
+    except OSError:
+        return JSONResponse({"error": "Cannot save changes."}, status_code=500)
     return JSONResponse({"ok": True})
 
 
@@ -300,45 +436,68 @@ async def api_trigger_slot(request: Request) -> JSONResponse:
     key = int(request.path_params["key"])
     if not (0 <= key < KEY_COUNT):
         return JSONResponse({"error": "Invalid slot key"}, status_code=400)
-    body = await request.json() if await request.body() else {}
+    raw = await request.body()
+    try:
+        body = json.loads(raw) if raw else {}
+    except Exception:
+        return JSONResponse({"error": "Invalid JSON body"}, status_code=400)
     is_long = bool(body.get("long", False)) if isinstance(body, dict) else False
-    engine.trigger_slot(key, source="web", is_long=is_long)
+    await asyncio.to_thread(engine.trigger_slot, key, source="web", is_long=is_long)
     return JSONResponse({"ok": True})
 
 
 async def api_select_device(request: Request) -> JSONResponse:
-    body = await request.json()
-    engine.select_device(str(body.get("serial") or ""))
+    try:
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise ValueError
+    except Exception:
+        return JSONResponse({"error": "Invalid request body"}, status_code=400)
+    await asyncio.to_thread(engine.select_device, str(body.get("serial") or ""))
     return JSONResponse({"ok": True})
 
 
 async def api_brightness(request: Request) -> JSONResponse:
-    body = await request.json()
-    val = engine.set_brightness(int(body.get("value", 80)))
+    try:
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise ValueError
+        val_in = int(body.get("value", 80))
+    except Exception:
+        return JSONResponse({"error": "Invalid brightness value"}, status_code=400)
+    is_local = _is_localhost(request.client.host if request.client else None)
+    try:
+        val = await asyncio.to_thread(engine.set_brightness, val_in, persist=is_local)
+    except OSError:
+        return JSONResponse({"error": "Cannot save brightness."}, status_code=500)
     return JSONResponse({"ok": True, "brightness": val})
 
 
 async def api_sleep(request: Request) -> JSONResponse:
-    body = await request.json() if await request.body() else {}
+    raw = await request.body()
+    try:
+        body = json.loads(raw) if raw else {}
+    except Exception:
+        return JSONResponse({"error": "Invalid JSON body"}, status_code=400)
     target = body.get("sleep") if isinstance(body, dict) else None
-    asleep = engine.toggle_sleep(target)
+    asleep = await asyncio.to_thread(engine.toggle_sleep, target)
     return JSONResponse({"ok": True, "asleep": asleep})
 
 
 async def api_enter_folder(request: Request) -> JSONResponse:
     key = int(request.path_params["key"])
-    engine.enter_folder(key)
+    await asyncio.to_thread(engine.enter_folder, key)
     return JSONResponse({"ok": True})
 
 
 async def api_exit_folder(_request: Request) -> JSONResponse:
-    engine.exit_folder()
+    await asyncio.to_thread(engine.exit_folder)
     return JSONResponse({"ok": True})
 
 
 async def api_folder_depth(request: Request) -> JSONResponse:
     depth = int(request.path_params["depth"])
-    engine.exit_to_depth(depth)
+    await asyncio.to_thread(engine.exit_to_depth, depth)
     return JSONResponse({"ok": True})
 
 
@@ -364,14 +523,37 @@ async def api_profile_package(request: Request) -> Response:
 
 
 async def api_create_profile(request: Request) -> JSONResponse:
-    body = await request.json()
-    prof = engine.create_profile(body.get("name", "New Profile"), body.get("app_match", ""))
+    try:
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise ValueError
+    except Exception:
+        return JSONResponse({"error": "Invalid profile payload"}, status_code=400)
+    try:
+        prof = await asyncio.to_thread(
+            engine.create_profile,
+            str(body.get("name") or "New Profile"),
+            str(body.get("app_match") or ""),
+        )
+    except OSError:
+        return JSONResponse({"error": "Cannot save profile."}, status_code=500)
     return JSONResponse({"ok": True, "profile": prof})
 
 
 async def api_create_profile_template(request: Request) -> JSONResponse:
-    body = await request.json()
-    prof = engine.create_profile_from_template(str(body.get("template_id") or "windows_control"))
+    try:
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise ValueError
+    except Exception:
+        return JSONResponse({"error": "Invalid template payload"}, status_code=400)
+    try:
+        prof = await asyncio.to_thread(
+            engine.create_profile_from_template,
+            str(body.get("template_id") or "windows_control"),
+        )
+    except OSError:
+        return JSONResponse({"error": "Cannot save profile."}, status_code=500)
     return JSONResponse({"ok": True, "profile": prof})
 
 
@@ -393,61 +575,101 @@ async def api_automation(request: Request) -> JSONResponse:
 
 async def api_update_profile(request: Request) -> JSONResponse:
     pid = request.path_params["pid"]
-    body = await request.json()
-    engine.update_profile(pid, name=body.get("name"), app_match=body.get("app_match"))
+    try:
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise ValueError
+    except Exception:
+        return JSONResponse({"error": "Invalid profile payload"}, status_code=400)
+    try:
+        await asyncio.to_thread(engine.update_profile, pid, name=body.get("name"), app_match=body.get("app_match"))
+    except OSError:
+        return JSONResponse({"error": "Cannot save profile."}, status_code=500)
     return JSONResponse({"ok": True})
 
 
 async def api_delete_profile(request: Request) -> JSONResponse:
     pid = request.path_params["pid"]
-    engine.delete_profile(pid)
+    try:
+        await asyncio.to_thread(engine.delete_profile, pid)
+    except OSError:
+        return JSONResponse({"error": "Cannot save profile."}, status_code=500)
     return JSONResponse({"ok": True})
 
 
 async def api_activate_profile(request: Request) -> JSONResponse:
     pid = request.path_params["pid"]
-    engine.switch_profile(pid, manual=True)
+    await asyncio.to_thread(engine.switch_profile, pid, manual=True)
     return JSONResponse({"ok": True})
 
 
 async def api_add_page(request: Request) -> JSONResponse:
-    body = await request.json() if await request.body() else {}
-    pg = engine.add_page(body.get("name", "") if isinstance(body, dict) else "")
+    raw = await request.body()
+    try:
+        body = json.loads(raw) if raw else {}
+    except Exception:
+        return JSONResponse({"error": "Invalid JSON body"}, status_code=400)
+    try:
+        pg = await asyncio.to_thread(engine.add_page, str(body.get("name") or "") if isinstance(body, dict) else "")
+    except OSError:
+        return JSONResponse({"error": "Cannot save page."}, status_code=500)
     return JSONResponse({"ok": True, "page": pg})
 
 
 async def api_rename_page(request: Request) -> JSONResponse:
     idx = int(request.path_params["idx"])
-    body = await request.json()
-    engine.rename_page(idx, body.get("name", ""))
+    try:
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise ValueError
+    except Exception:
+        return JSONResponse({"error": "Invalid page payload"}, status_code=400)
+    try:
+        await asyncio.to_thread(engine.rename_page, idx, str(body.get("name") or ""))
+    except OSError:
+        return JSONResponse({"error": "Cannot save page."}, status_code=500)
     return JSONResponse({"ok": True})
 
 
 async def api_delete_page(request: Request) -> JSONResponse:
     idx = int(request.path_params["idx"])
-    engine.delete_page(idx)
+    try:
+        await asyncio.to_thread(engine.delete_page, idx)
+    except OSError:
+        return JSONResponse({"error": "Cannot save page."}, status_code=500)
     return JSONResponse({"ok": True})
 
 
 async def api_activate_page(request: Request) -> JSONResponse:
     idx = int(request.path_params["idx"])
-    engine.set_page(idx)
+    await asyncio.to_thread(engine.set_page, idx)
     return JSONResponse({"ok": True})
 
 
 async def api_settings(request: Request) -> JSONResponse:
-    body = await request.json()
-    engine.update_settings(
-        auto_switch=body.get("auto_switch"),
-        sleep_timeout_min=body.get("sleep_timeout_min"),
-        obs=body.get("obs"),
-        llm=body.get("llm"),
-        wallpaper=body.get("wallpaper"),
-        screensaver=body.get("screensaver"),
-        start_with_windows=body.get("start_with_windows"),
-        lan_access=body.get("lan_access"),
-        open_in_browser=body.get("open_in_browser"),
-    )
+    try:
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise ValueError
+    except Exception:
+        return JSONResponse({"error": "Invalid settings payload"}, status_code=400)
+    try:
+        await asyncio.to_thread(
+            engine.update_settings,
+            auto_switch=body.get("auto_switch"),
+            sleep_timeout_min=body.get("sleep_timeout_min"),
+            obs=body.get("obs"),
+            llm=body.get("llm"),
+            wallpaper=body.get("wallpaper"),
+            screensaver=body.get("screensaver"),
+            start_with_windows=body.get("start_with_windows"),
+            lan_access=body.get("lan_access"),
+            open_in_browser=body.get("open_in_browser"),
+        )
+    except (ValueError, TypeError) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    except OSError:
+        return JSONResponse({"error": "Cannot save settings."}, status_code=500)
     return JSONResponse({"ok": True})
 
 
@@ -455,9 +677,11 @@ async def api_open_browser(request: Request) -> JSONResponse:
     url = _STUDIO_URL
     if not url:
         host = request.headers.get("host") or "127.0.0.1:8765"
-        scheme = request.url.scheme or "http"
+        if not _is_allowed_host_header(host):
+            host = "127.0.0.1:8765"
+        scheme = request.url.scheme if request.url.scheme in {"http", "https"} else "http"
         url = f"{scheme}://{host}"
-    webbrowser.open(url)
+    await asyncio.to_thread(webbrowser.open, url)
     return JSONResponse({"ok": True, "url": url})
 
 
@@ -470,6 +694,17 @@ async def api_upload_icon(request: Request) -> JSONResponse:
     ext = orig.suffix.lower()
     if ext not in {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}:
         return JSONResponse({"error": "Unsupported image format"}, status_code=400)
+    try:
+        content = await _read_upload_limited(upload, MAX_ICON_UPLOAD_BYTES)
+    except ValueError:
+        return JSONResponse({"error": "Icon exceeds 10 MB size limit"}, status_code=413)
+    try:
+        with Image.open(io.BytesIO(content)) as img:
+            if img.width * img.height > 16_777_216:
+                return JSONResponse({"error": "Icon exceeds 16 megapixels"}, status_code=400)
+            img.verify()
+    except Exception:
+        return JSONResponse({"error": "Invalid or corrupted image file"}, status_code=400)
     safe_stem = re.sub(r"[^a-zA-Z0-9_-]+", "_", orig.stem).strip("_") or "icon"
     filename = f"{safe_stem}{ext}"
     dest = engine.icons_dir / filename
@@ -478,11 +713,9 @@ async def api_upload_icon(request: Request) -> JSONResponse:
         filename = f"{safe_stem}_{counter}{ext}"
         dest = engine.icons_dir / filename
         counter += 1
-    content = await upload.read()
-    if len(content) > MAX_ICON_UPLOAD_BYTES:
-        return JSONResponse({"error": "Icon exceeds 10 MB size limit"}, status_code=413)
-    dest.write_bytes(content)
-    engine._broadcast("state", engine.get_full_state())
+    await asyncio.to_thread(dest.write_bytes, content)
+    state = await asyncio.to_thread(engine.get_full_state)
+    engine._broadcast("state", state)
     return JSONResponse({"ok": True, "filename": filename, "url": f"/icons/{filename}"})
 
 
@@ -522,19 +755,50 @@ async def api_network_companion(request: Request) -> JSONResponse:
     })
 
 
+def _validate_obs_target(obs_cfg: dict) -> dict:
+    host = str(obs_cfg.get("host") or "127.0.0.1").strip()
+    if not host or any(c in host for c in ("/", "\\", "@", " ", "\t", "\r", "\n", "?", "#")):
+        raise ValueError("Invalid OBS host")
+    try:
+        port = int(obs_cfg.get("port", 4455))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Invalid OBS port") from exc
+    if not (1 <= port <= 65535):
+        raise ValueError("Invalid OBS port")
+    return {**obs_cfg, "host": host, "port": port}
+
+
 async def api_obs_info(request: Request) -> JSONResponse:
-    body = await request.json() if await request.body() else {}
+    raw = await request.body()
+    try:
+        body = json.loads(raw) if raw else {}
+    except Exception:
+        return JSONResponse({"connected": False, "error": "Invalid JSON body"}, status_code=400)
     obs_cfg = body if isinstance(body, dict) and body.get("host") else (engine.config.get("obs") or {})
     try:
-        info = await asyncio.to_thread(get_obs_info, obs_cfg)
+        validated = _validate_obs_target(obs_cfg)
+        info = await asyncio.to_thread(get_obs_info, validated)
         return JSONResponse(info)
+    except ValueError as exc:
+        return JSONResponse({"connected": False, "error": str(exc)}, status_code=400)
     except Exception as exc:
         return JSONResponse({"connected": False, "error": str(exc)}, status_code=200)
 
 
 async def api_llm_test(request: Request) -> JSONResponse:
-    body = await request.json() if await request.body() else {}
-    llm_cfg = {**(engine.config.get("llm") or {}), **(body if isinstance(body, dict) else {})}
+    raw = await request.body()
+    try:
+        body = json.loads(raw) if raw else {}
+    except Exception:
+        return JSONResponse({"ok": False, "error": "Invalid JSON body"}, status_code=400)
+    saved = dict(engine.config.get("llm") or {})
+    overrides = body if isinstance(body, dict) else {}
+    # Never forward saved API key to an overridden base_url
+    new_base = str(overrides.get("base_url") or "").strip().rstrip("/")
+    saved_base = str(saved.get("base_url") or "").strip().rstrip("/")
+    if new_base and new_base != saved_base and not str(overrides.get("api_key") or "").strip():
+        saved["api_key"] = ""
+    llm_cfg = {**saved, **overrides}
     res = await asyncio.to_thread(test_llm_connection, llm_cfg)
     return JSONResponse(res)
 
@@ -581,8 +845,11 @@ async def api_llm_generate_slot(request: Request) -> JSONResponse:
     llm_cfg = engine.config.get("llm") or {}
     try:
         slot = await asyncio.to_thread(generate_slot_from_prompt, llm_cfg, description)
-        if key is not None and 0 <= int(key) < KEY_COUNT:
-            engine.update_slot(int(key), slot)
+        _mark_slot_python_widgets_untrusted(slot)
+        target_key = int(key) if key is not None else 0
+        config_store.check_slots({str(target_key): slot})
+        if key is not None and 0 <= target_key < KEY_COUNT:
+            await asyncio.to_thread(engine.update_slot, target_key, slot)
         return JSONResponse({"ok": True, "slot": slot})
     except Exception as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
@@ -596,8 +863,13 @@ async def api_llm_generate_profile(request: Request) -> JSONResponse:
     llm_cfg = engine.config.get("llm") or {}
     try:
         prof = await asyncio.to_thread(generate_profile_from_prompt, llm_cfg, description)
-        engine.add_generated_profile(prof)
-        return JSONResponse({"ok": True, "profile": prof})
+        for pg in prof.get("pages") or []:
+            if isinstance(pg, dict) and isinstance(pg.get("slots"), dict):
+                for sl in pg["slots"].values():
+                    _mark_slot_python_widgets_untrusted(sl)
+        validated = config_store.validated_config({"profiles": [prof]})["profiles"][0]
+        await asyncio.to_thread(engine.add_generated_profile, validated)
+        return JSONResponse({"ok": True, "profile": validated})
     except Exception as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
 
@@ -627,14 +899,16 @@ async def api_import_icon_pack(request: Request) -> JSONResponse:
     upload = form.get("file")
     if upload is None or not hasattr(upload, "filename"):
         return JSONResponse({"error": "No .sdIconPack / .zip file uploaded"}, status_code=400)
-    raw = await upload.read()
-    if len(raw) > MAX_PACK_UPLOAD_BYTES:
+    try:
+        raw = await _read_upload_limited(upload, MAX_PACK_UPLOAD_BYTES)
+    except ValueError:
         return JSONResponse({"error": "Icon pack exceeds 50 MB size limit"}, status_code=413)
     try:
         pack = await asyncio.to_thread(engine.icon_packs.import_zip, upload.filename or "pack.sdIconPack", raw)
     except Exception as exc:
         return JSONResponse({"error": f"Invalid icon pack archive: {exc}"}, status_code=400)
-    engine._broadcast("state", engine.get_full_state())
+    state = await asyncio.to_thread(engine.get_full_state)
+    engine._broadcast("state", state)
     return JSONResponse({"ok": True, "pack": pack})
 
 
@@ -644,7 +918,7 @@ async def serve_pack_icon(request: Request) -> Response:
     fp = engine.icon_packs.resolve_pack_file(pack_id, rel_path)
     if fp is None:
         return Response(status_code=404)
-    return FileResponse(fp)
+    return FileResponse(fp, headers={"X-Content-Type-Options": "nosniff"})
 
 
 # --- Elgato Stream Deck Plugin Endpoints (strictly localhost-only via LanSecurityMiddleware) ---
@@ -657,8 +931,9 @@ async def api_import_plugin(request: Request) -> JSONResponse:
     upload = form.get("file")
     if upload is None or not hasattr(upload, "filename"):
         return JSONResponse({"error": "No .streamDeckPlugin / .zip file uploaded"}, status_code=400)
-    raw = await upload.read()
-    if len(raw) > MAX_PLUGIN_UPLOAD_BYTES:
+    try:
+        raw = await _read_upload_limited(upload, MAX_PLUGIN_UPLOAD_BYTES)
+    except ValueError:
         return JSONResponse({"error": "Plugin archive exceeds 100 MB size limit"}, status_code=413)
     try:
         plugin = await asyncio.to_thread(
@@ -668,7 +943,8 @@ async def api_import_plugin(request: Request) -> JSONResponse:
         )
     except Exception as exc:
         return JSONResponse({"error": f"Invalid plugin archive: {exc}"}, status_code=400)
-    engine._broadcast("state", engine.get_full_state())
+    state = await asyncio.to_thread(engine.get_full_state)
+    engine._broadcast("state", state)
     return JSONResponse({"ok": True, "plugin": plugin})
 
 
@@ -810,19 +1086,47 @@ async def api_plugin_deep_link(request: Request) -> JSONResponse:
     return JSONResponse({"ok": True})
 
 
+_PI_BRIDGE_SCRIPT = """<script>(function(){
+if(window.__akp153PiBridge)return;window.__akp153PiBridge=true;
+function postHeight(){try{var d=document.documentElement,b=document.body;var h=Math.max(b?b.scrollHeight:0,d?d.scrollHeight:0);window.parent&&window.parent.postMessage({type:'akp153-pi-height',height:h},'*');}catch(_e){}}
+window.addEventListener('message',function(ev){
+  var m=ev&&ev.data;if(!m||m.type!=='akp153-pi-connect'||!Array.isArray(m.args))return;
+  var tries=0;(function invoke(){
+    if(typeof window.connectElgatoStreamDeckSocket==='function'){
+      try{window.connectElgatoStreamDeckSocket.apply(window,m.args);postHeight();}catch(_e){}
+      return;
+    }
+    if(++tries<20)setTimeout(invoke,120);
+  })();
+});
+window.addEventListener('load',function(){
+  postHeight();
+  try{if(typeof ResizeObserver==='function'&&document.body){new ResizeObserver(postHeight).observe(document.body);}}catch(_e){}
+});
+})();</script>"""
+
+
 async def api_plugin_pi_bootstrap(request: Request) -> JSONResponse:
     plugin_id = request.path_params["plugin_id"]
-    body = await request.json() if await request.body() else {}
+    raw = await request.body()
+    try:
+        body = json.loads(raw) if raw else {}
+        if not isinstance(body, dict):
+            raise ValueError
+        slot_key = int(body.get("slot_key") or 0)
+    except Exception:
+        return JSONResponse({"error": "Invalid bootstrap payload"}, status_code=400)
     action_uuid = str(body.get("action_uuid") or "").strip()
     context_id = str(body.get("context_id") or "").strip()
-    slot_key = int(body.get("slot_key") or 0)
     settings = body.get("settings") if isinstance(body.get("settings"), dict) else {}
 
     manifest = engine.plugins.manifests.get(plugin_id)
     if manifest is None:
         return JSONResponse({"error": "Plugin not found"}, status_code=404)
-    engine.plugins.ensure_plugin_running(plugin_id)
+    await asyncio.to_thread(engine.plugins.ensure_plugin_running, plugin_id)
     info = engine.plugins.build_info_payload(manifest)
+    if context_id and hasattr(engine.plugins.ws_host, "allow_pi_context"):
+        engine.plugins.ws_host.allow_pi_context(context_id)
     action_info = {
         "action": action_uuid,
         "context": context_id,
@@ -850,7 +1154,24 @@ async def serve_plugin_asset(request: Request) -> Response:
     fp = engine.plugins.installer.resolve_plugin_file(plugin_id, rel_path)
     if fp is None:
         return Response(status_code=404)
-    return FileResponse(fp, headers={"Cache-Control": "no-cache"})
+    headers = {
+        "Cache-Control": "no-cache",
+        "X-Content-Type-Options": "nosniff",
+        "Access-Control-Allow-Origin": "*",
+        "Content-Security-Policy": "frame-ancestors 'self'",
+    }
+    if fp.suffix.lower() in {".html", ".htm"}:
+        try:
+            html = fp.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return Response(status_code=404)
+        if "</body>" in html.lower():
+            idx = html.lower().rfind("</body>")
+            html = html[:idx] + _PI_BRIDGE_SCRIPT + html[idx:]
+        else:
+            html = html + _PI_BRIDGE_SCRIPT
+        return Response(html, media_type="text/html; charset=utf-8", headers=headers)
+    return FileResponse(fp, headers=headers)
 
 
 async def api_export_config(request: Request) -> Response:
@@ -871,9 +1192,9 @@ async def api_backups(request: Request) -> JSONResponse:
 async def api_import_config(request: Request) -> JSONResponse:
     try:
         if "backup" in request.path_params:
-            engine.restore_backup(request.path_params["backup"])
+            await asyncio.to_thread(engine.restore_backup, request.path_params["backup"])
         else:
-            engine.import_config(await request.json())
+            await asyncio.to_thread(engine.import_config, await request.json())
     except (ValueError, RecursionError) as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
     except OSError:
@@ -882,12 +1203,27 @@ async def api_import_config(request: Request) -> JSONResponse:
 
 
 async def api_clear_logs(_request: Request) -> JSONResponse:
-    engine.logs.clear()
-    engine._broadcast("state", engine.get_full_state())
+    with engine._lock:
+        engine.logs.clear()
+    state = await asyncio.to_thread(engine.get_full_state)
+    engine._broadcast("state", state)
     return JSONResponse({"ok": True})
 
 
 async def ws_endpoint(ws: WebSocket) -> None:
+    host_header = ws.headers.get("host")
+    if not _is_allowed_host_header(host_header):
+        await ws.close(code=4403)
+        return
+    sec_fetch_site = (ws.headers.get("sec-fetch-site") or "").strip().lower()
+    if sec_fetch_site == "cross-site":
+        await ws.close(code=4403)
+        return
+    origin = ws.headers.get("origin")
+    if origin and not _is_allowed_origin(origin, host_header):
+        await ws.close(code=4403)
+        return
+
     client_host = ws.client.host if ws.client else None
     is_local = _is_localhost(client_host)
     if not is_local:
@@ -898,7 +1234,7 @@ async def ws_endpoint(ws: WebSocket) -> None:
     await ws.accept()
     engine.register_ws(ws, is_local=is_local)
     try:
-        state = engine.get_full_state()
+        state = await asyncio.to_thread(engine.get_full_state)
         state["meta"] = _meta_payload()
         if not is_local:
             _redact_state_for_lan(state)

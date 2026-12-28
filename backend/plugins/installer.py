@@ -11,6 +11,7 @@ import stat
 import sys
 import tempfile
 import threading
+import time
 import zipfile
 from pathlib import Path
 from typing import Any, Optional
@@ -67,9 +68,29 @@ class PluginInstaller:
 
     def _save_json(self, path: Path, data: dict[str, Any]) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        tmp.replace(path)
+        tmp = path.with_name(f".{path.name}.{os.getpid()}.{time.time_ns()}.tmp")
+        payload = json.dumps(data, indent=2).encode("utf-8")
+        try:
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            try:
+                with os.fdopen(fd, "wb") as stream:
+                    stream.write(payload)
+                    stream.flush()
+            except Exception:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+                raise
+            if os.name == "posix":
+                try:
+                    os.chmod(tmp, 0o600)
+                except OSError:
+                    pass
+            os.replace(tmp, path)
+        except Exception:
+            tmp.unlink(missing_ok=True)
+            raise
 
     # --- Registry & Global Settings ---
     def get_prefs(self, plugin_id: str) -> dict[str, Any]:
@@ -116,11 +137,14 @@ class PluginInstaller:
 
     def resolve_plugin_file(self, plugin_id: str, rel_path: str) -> Optional[Path]:
         """Resolve a static file inside `data/plugins/<plugin_id>/` safely."""
-        if not plugin_id or "/" in plugin_id or "\\" in plugin_id or ".." in plugin_id:
+        if not plugin_id or plugin_id in {".", ".."} or "/" in plugin_id or "\\" in plugin_id or ".." in plugin_id:
             return None
+        root = self.plugins_dir.resolve()
         pdir = (self.plugins_dir / plugin_id).resolve()
+        if pdir == root:
+            return None
         try:
-            pdir.relative_to(self.plugins_dir.resolve())
+            pdir.relative_to(root)
         except ValueError:
             return None
         if not pdir.is_dir():
@@ -176,9 +200,27 @@ class PluginInstaller:
         if target.is_file():
             try:
                 mode = target.stat().st_mode
-                target.chmod(mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+                target.chmod(mode | stat.S_IXUSR)
             except OSError:
                 pass
+
+    def _copy_safe_tree(self, src: Path, dest: Path) -> None:
+        """Copy directory tree while skipping any symlinks whose target escapes src."""
+        src_root = src.resolve()
+
+        def _ignore(dirpath: str, names: list[str]) -> set[str]:
+            ignored: set[str] = set()
+            base = Path(dirpath)
+            for name in names:
+                cand = base / name
+                if cand.is_symlink():
+                    try:
+                        cand.resolve().relative_to(src_root)
+                    except (ValueError, OSError):
+                        ignored.add(name)
+            return ignored
+
+        shutil.copytree(src, dest, ignore=_ignore)
 
     # --- Install / Uninstall ---
     def import_archive(
@@ -199,9 +241,6 @@ class PluginInstaller:
                         continue
                     if member.file_size > MAX_PLUGIN_MEMBER_BYTES:
                         raise ValueError("Archive contains a file larger than 100 MB")
-                    total_uncompressed += member.file_size
-                    if total_uncompressed > MAX_PLUGIN_UNCOMPRESSED_BYTES:
-                        raise ValueError("Archive exceeds 250 MB uncompressed size limit")
 
                     rel = member.filename.replace("\\", "/").lstrip("/")
                     if not rel or ".." in Path(rel).parts:
@@ -215,16 +254,42 @@ class PluginInstaller:
                     except ValueError:
                         continue
                     out_path.parent.mkdir(parents=True, exist_ok=True)
-                    out_path.write_bytes(zf.read(member))
+                    member_bytes = 0
+                    with zf.open(member, "r") as src_stream, out_path.open("wb") as dst_stream:
+                        while True:
+                            chunk = src_stream.read(65536)
+                            if not chunk:
+                                break
+                            member_bytes += len(chunk)
+                            total_uncompressed += len(chunk)
+                            if member_bytes > MAX_PLUGIN_MEMBER_BYTES:
+                                raise ValueError("Archive contains a file larger than 100 MB")
+                            if total_uncompressed > MAX_PLUGIN_UNCOMPRESSED_BYTES:
+                                raise ValueError("Archive exceeds 250 MB uncompressed size limit")
+                            dst_stream.write(chunk)
+                    # Preserve owner executable bit from Unix ZIP attributes when present
+                    if sys.platform != "win32":
+                        unix_mode = (member.external_attr >> 16) & 0o777
+                        if unix_mode & stat.S_IXUSR:
+                            try:
+                                out_path.chmod(out_path.stat().st_mode | stat.S_IXUSR)
+                            except OSError:
+                                pass
 
-            # Locate manifest.json either at root or inside a single `.sdPlugin` subfolder
+            # Locate manifest.json at root, depth-1, or depth-2 (wrapped release archives)
             extracted_plugin_dir: Optional[Path] = None
             if (tmp_root / "manifest.json").is_file():
                 extracted_plugin_dir = tmp_root
                 stem = re.sub(r"[^a-zA-Z0-9._-]+", "_", Path(filename).stem).strip("_") or "plugin"
                 folder_name = stem if stem.endswith(".sdPlugin") else f"{stem}.sdPlugin"
             else:
-                sd_dirs = [p for p in tmp_root.iterdir() if p.is_dir() and (p / "manifest.json").is_file()]
+                sd_dirs = [p for p in sorted(tmp_root.iterdir()) if p.is_dir() and (p / "manifest.json").is_file()]
+                if not sd_dirs:
+                    for parent in sorted(tmp_root.iterdir()):
+                        if parent.is_dir():
+                            sd_dirs.extend(
+                                p for p in sorted(parent.iterdir()) if p.is_dir() and (p / "manifest.json").is_file()
+                            )
                 if not sd_dirs:
                     raise ValueError("No manifest.json found in .streamDeckPlugin archive")
                 extracted_plugin_dir = sd_dirs[0]
@@ -234,11 +299,14 @@ class PluginInstaller:
             # Validate manifest before installing
             load_plugin_manifest(extracted_plugin_dir)
 
+            root = self.plugins_dir.resolve()
             dest = (self.plugins_dir / folder_name).resolve()
-            dest.relative_to(self.plugins_dir.resolve())
+            if dest == root:
+                raise ValueError("Invalid plugin folder name")
+            dest.relative_to(root)
             if dest.exists():
                 shutil.rmtree(dest)
-            shutil.copytree(extracted_plugin_dir, dest)
+            self._copy_safe_tree(extracted_plugin_dir, dest)
 
         manifest = load_plugin_manifest(dest)
         self._ensure_executable_bit(manifest)
@@ -253,26 +321,32 @@ class PluginInstaller:
         load_plugin_manifest(src)
         clean_name = re.sub(r"[^a-zA-Z0-9._-]+", "_", src.name).strip("_") or "plugin"
         folder_name = clean_name if clean_name.endswith(".sdPlugin") else f"{clean_name}.sdPlugin"
+        root = self.plugins_dir.resolve()
         dest = (self.plugins_dir / folder_name).resolve()
-        dest.relative_to(self.plugins_dir.resolve())
+        if dest == root:
+            raise ValueError("Invalid plugin folder name")
+        dest.relative_to(root)
         if dest == src:
             manifest = load_plugin_manifest(dest)
             self.set_prefs(manifest.plugin_id, enabled=enable, source=source)
             return manifest
         if dest.exists():
             shutil.rmtree(dest)
-        shutil.copytree(src, dest)
+        self._copy_safe_tree(src, dest)
         manifest = load_plugin_manifest(dest)
         self._ensure_executable_bit(manifest)
         self.set_prefs(manifest.plugin_id, enabled=enable, source=source)
         return manifest
 
     def uninstall_plugin(self, plugin_id: str) -> bool:
-        if not plugin_id or "/" in plugin_id or "\\" in plugin_id or ".." in plugin_id:
+        if not plugin_id or plugin_id in {".", ".."} or "/" in plugin_id or "\\" in plugin_id or ".." in plugin_id:
             return False
+        root = self.plugins_dir.resolve()
         dest = (self.plugins_dir / plugin_id).resolve()
+        if dest == root:
+            return False
         try:
-            dest.relative_to(self.plugins_dir.resolve())
+            dest.relative_to(root)
         except ValueError:
             return False
         removed = False

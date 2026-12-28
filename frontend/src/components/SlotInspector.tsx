@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Clock, ImageOff, Package, Play, Search, Trash2 } from 'lucide-react';
 import {
   Badge,
@@ -130,15 +130,36 @@ export function SlotInspector({
     return builtinIcons.filter((ic) => ic.toLowerCase().includes(q));
   }, [builtinIcons, iconSearch]);
 
+  const testTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    setTestState('idle');
+    return () => {
+      if (testTimerRef.current !== null) {
+        window.clearTimeout(testTimerRef.current);
+        testTimerRef.current = null;
+      }
+    };
+  }, [selectedKey]);
+
   const handleTestRun = async () => {
+    if (testTimerRef.current !== null) {
+      window.clearTimeout(testTimerRef.current);
+      testTimerRef.current = null;
+    }
     setTestState('loading');
     try {
       await onTriggerSlot(false);
       setTestState('success');
-      window.setTimeout(() => setTestState('idle'), 1100);
+      testTimerRef.current = window.setTimeout(() => {
+        testTimerRef.current = null;
+        setTestState('idle');
+      }, 1100);
     } catch {
       setTestState('error');
-      window.setTimeout(() => setTestState('idle'), 1500);
+      testTimerRef.current = window.setTimeout(() => {
+        testTimerRef.current = null;
+        setTestState('idle');
+      }, 1500);
     }
   };
 
@@ -337,7 +358,7 @@ export function SlotInspector({
                 </> : <>
                   <Text size="xs" tone="muted">Bind this command in your desktop shortcut settings to trigger this position on the active page.</Text>
                   <Input readOnly aria-label="Desktop shortcut command" onFocus={(e) => e.target.select()}
-                    value={`curl -fsS -X POST http://127.0.0.1:${window.location.port === '5173' ? '8765' : window.location.port}/api/slots/${selectedKey}/trigger`} />
+                    value={`curl -fsS -X POST http://127.0.0.1${window.location.port ? `:${window.location.port === '5173' ? '8765' : window.location.port}` : ''}/api/slots/${selectedKey}/trigger`} />
                 </>}
               </details>
 
@@ -562,7 +583,7 @@ export function SlotInspector({
                         title={fname}
                         onClick={() => patchStyle({ image: fname }, true)}
                       >
-                        <img src={`/icons/${fname}`} alt={fname} />
+                        <img src={`/icons/${encodeURIComponent(fname)}`} alt={fname} />
                       </button>
                     ))}
                   </div>

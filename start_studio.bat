@@ -3,13 +3,16 @@ setlocal
 cd /d "%~dp0"
 
 if exist ".venv\Scripts\python.exe" (
-  ".venv\Scripts\python.exe" run.py %*
-  exit /b %errorlevel%
+  ".venv\Scripts\python.exe" -c "import sys; sys.exit(0 if sys.version_info >= (3, 12) else 1)" >nul 2>&1
+  if %errorlevel%==0 (
+    ".venv\Scripts\python.exe" "%~dp0run.py" %*
+    exit /b %errorlevel%
+  )
 )
 
 where uv >nul 2>&1
 if %errorlevel%==0 (
-  uv run python run.py %*
+  uv run python "%~dp0run.py" %*
   exit /b %errorlevel%
 )
 
@@ -17,21 +20,21 @@ where py >nul 2>&1
 if %errorlevel%==0 (
   py -3.13 --version >nul 2>&1
   if %errorlevel%==0 (
-    py -3.13 run.py %*
+    py -3.13 "%~dp0run.py" %*
     exit /b %errorlevel%
   )
   py -3.12 --version >nul 2>&1
   if %errorlevel%==0 (
-    py -3.12 run.py %*
+    py -3.12 "%~dp0run.py" %*
     exit /b %errorlevel%
   )
-  py -3 run.py %*
+  py -3 "%~dp0run.py" %*
   exit /b %errorlevel%
 )
 
 where python >nul 2>&1
 if %errorlevel%==0 (
-  python run.py %*
+  python "%~dp0run.py" %*
   exit /b %errorlevel%
 )
 

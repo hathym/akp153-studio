@@ -68,10 +68,12 @@ class WidgetManager:
         now = time.monotonic()
         dt = max(0.2, now - self._net_ts)
         net = psutil.net_io_counters()
-        self._net_down_bps = max(0.0, (net.bytes_recv - self._net_last.bytes_recv) / dt)
-        self._net_up_bps = max(0.0, (net.bytes_sent - self._net_last.bytes_sent) / dt)
-        self._net_last = net
-        self._net_ts = now
+        if net is not None:
+            if self._net_last is not None:
+                self._net_down_bps = max(0.0, (net.bytes_recv - self._net_last.bytes_recv) / dt)
+                self._net_up_bps = max(0.0, (net.bytes_sent - self._net_last.bytes_sent) / dt)
+            self._net_last = net
+            self._net_ts = now
 
         if gpu and self._gpu_available and now - self._gpu_ts >= 2.5:
             self._gpu_ts = now
@@ -92,9 +94,12 @@ class WidgetManager:
                     self._gpu_util = float(parts[0])
                     self._gpu_temp = float(parts[1]) if len(parts) > 1 else None
                 else:
-                    self._gpu_available = False
-            except Exception:
+                    # Back off transiently instead of permanently disabling GPU
+                    self._gpu_ts = now + 15.0
+            except FileNotFoundError:
                 self._gpu_available = False
+            except Exception:
+                self._gpu_ts = now + 15.0
 
     @staticmethod
     def _fmt_speed(bps: float) -> str:
@@ -122,24 +127,30 @@ class WidgetManager:
         def worker() -> None:
             try:
                 with httpx.Client(timeout=8.0) as client:
-                    geo = client.get(
+                    geo_resp = client.get(
                         "https://geocoding-api.open-meteo.com/v1/search",
                         params={"name": city, "count": 1, "language": "en", "format": "json"},
-                    ).json()
+                    )
+                    geo_resp.raise_for_status()
+                    geo = geo_resp.json()
                     results = geo.get("results") or []
                     if not results:
+                        with self._lock:
+                            self._weather_cache[key] = {"ts": time.monotonic(), "error": True}
                         return
                     loc = results[0]
                     lat, lon = loc["latitude"], loc["longitude"]
                     resolved_name = loc.get("name") or city
-                    wx = client.get(
+                    wx_resp = client.get(
                         "https://api.open-meteo.com/v1/forecast",
                         params={
                             "latitude": lat,
                             "longitude": lon,
                             "current": "temperature_2m,weather_code",
                         },
-                    ).json()
+                    )
+                    wx_resp.raise_for_status()
+                    wx = wx_resp.json()
                     cur = wx.get("current") or {}
                     temp_c = float(cur.get("temperature_2m", 0.0))
                     wcode = int(cur.get("weather_code", 0))
@@ -153,7 +164,13 @@ class WidgetManager:
                             "city": resolved_name,
                         }
             except Exception:
-                pass
+                # Negative-cache backoff so offline failures don't storm threads every second
+                with self._lock:
+                    prev = self._weather_cache.get(key)
+                    if not prev or prev.get("error"):
+                        self._weather_cache[key] = {"ts": time.monotonic() - 540.0, "error": True}
+                    else:
+                        prev["ts"] = time.monotonic() - 540.0
             finally:
                 with self._lock:
                     self._weather_inflight.discard(key)
@@ -181,6 +198,8 @@ class WidgetManager:
         is_long: bool = False,
     ) -> str:
         if kind == "python_widget":
+            if params.get("untrusted"):
+                return "Review and save this Python widget in the editor before running"
             code = str(params.get("code") or "")
             if not code.strip():
                 with self._lock:
@@ -326,7 +345,7 @@ class WidgetManager:
                 entry = self._weather_cache.get(key)
             if not entry or (time.monotonic() - entry["ts"] > 900):
                 self._fetch_weather_async(city)
-            if not entry:
+            if not entry or entry.get("error"):
                 return {"mode": "weather", "temp": "--°", "condition": "cloud", "city": city[:10]}
             temp = entry["temp_c"]
             if unit == "F":
@@ -467,6 +486,13 @@ class WidgetManager:
             }
 
         if kind == "python_widget":
+            if params.get("untrusted"):
+                return {
+                    "mode": "value",
+                    "value": "REVIEW",
+                    "sub": "SCRIPT",
+                    "prefer_sub": True,
+                }
             code = str(params.get("code") or "")
             try:
                 interval = max(2, min(3600, int(float(params.get("interval_sec") or 5))))

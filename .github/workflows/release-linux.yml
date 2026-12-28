@@ -88,17 +88,21 @@ jobs:
         run: |
           set -euo pipefail
           VER="${{ steps.meta.outputs.version }}"
+          TARBALL="dist/release/v${VER}/AKP153Studio-v${VER}-linux-x64.tar.gz"
           APPIMAGE="dist/release/v${VER}/AKP153Studio-${VER}-x86_64.AppImage"
+          test -f "$TARBALL"
           test -x "$APPIMAGE"
 
           TMP_TEST="$(mktemp -d)"
           trap 'rm -rf "$TMP_TEST"' EXIT
           cp "$APPIMAGE" "$TMP_TEST/test.AppImage"
           (cd "$TMP_TEST" && ./test.AppImage --appimage-extract >/dev/null)
+          mkdir -p "$TMP_TEST/tarball"
+          tar -xzf "$TARBALL" -C "$TMP_TEST/tarball"
 
-          # 1. Verify every ELF binary / shared library requires glibc <= 2.35
+          # 1. Verify every ELF binary / shared library in AppImage AND tarball requires glibc <= 2.35
           HIGH_GLIBC="$(
-            { find "$TMP_TEST/squashfs-root" -type f \( -name '*.so*' -o -executable \) -exec readelf -V --wide {} + 2>/dev/null || true; } \
+            { find "$TMP_TEST/squashfs-root" "$TMP_TEST/tarball" -type f \( -name '*.so*' -o -executable \) -exec readelf -V --wide {} + 2>/dev/null || true; } \
               | grep -oE 'GLIBC_[0-9]+\.[0-9]+(\.[0-9]+)?' \
               | sort -Vu || true
           )"
@@ -130,7 +134,8 @@ jobs:
                 cat /tmp/appimage_test.log >&2 || true
                 exit 1
               fi
-              if curl -fsS http://127.0.0.1:8765/api/state >/dev/null 2>&1; then
+              if STATE_JSON="$(curl -fsS http://127.0.0.1:8765/api/state 2>/dev/null)"; then
+                echo "$STATE_JSON" | grep -q '"svg_supported": true' || echo "$STATE_JSON" | grep -q '"svg_supported":true'
                 OK=1
                 break
               fi

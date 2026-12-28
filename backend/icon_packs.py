@@ -61,11 +61,16 @@ class IconPackManager:
                 try:
                     raw_list = json.loads(icons_json_path.read_text(encoding="utf-8-sig"))
                     if isinstance(raw_list, list):
+                        icons_root = icons_sub.resolve()
                         for entry in raw_list:
                             rel = str(entry.get("path") or "").replace("\\", "/").lstrip("/")
                             if not rel:
                                 continue
-                            fp = icons_sub / rel
+                            fp = (icons_sub / rel).resolve()
+                            try:
+                                fp.relative_to(icons_root)
+                            except ValueError:
+                                continue
                             if fp.is_file() and fp.suffix.lower() in IMAGE_EXTS:
                                 clean_name = Path(str(entry.get("name") or rel)).stem
                                 items.append({
@@ -142,25 +147,36 @@ class IconPackManager:
             ) else ""
 
             total_uncompressed = 0
+            max_member_bytes = 20 * 1024 * 1024
             max_uncompressed = 100 * 1024 * 1024  # 100 MB zip-bomb guard
+            dest_root = dest.resolve()
             for member in zf.infolist():
                 if member.is_dir():
                     continue
-                if member.file_size > 20 * 1024 * 1024:
+                if member.file_size > max_member_bytes:
                     raise ValueError("Archive contains a file larger than 20 MB")
-                total_uncompressed += member.file_size
-                if total_uncompressed > max_uncompressed:
-                    raise ValueError("Archive exceeds 100 MB uncompressed size limit")
                 rel = member.filename[len(strip_prefix):] if strip_prefix and member.filename.startswith(strip_prefix) else member.filename
                 if not rel or ".." in Path(rel).parts:
                     continue
                 out_path = (dest / rel).resolve()
                 try:
-                    out_path.relative_to(dest.resolve())
+                    out_path.relative_to(dest_root)
                 except ValueError:
                     continue
                 out_path.parent.mkdir(parents=True, exist_ok=True)
-                out_path.write_bytes(zf.read(member))
+                member_bytes = 0
+                with zf.open(member, "r") as src_stream, out_path.open("wb") as dst_stream:
+                    while True:
+                        chunk = src_stream.read(65536)
+                        if not chunk:
+                            break
+                        member_bytes += len(chunk)
+                        total_uncompressed += len(chunk)
+                        if member_bytes > max_member_bytes:
+                            raise ValueError("Archive contains a file larger than 20 MB")
+                        if total_uncompressed > max_uncompressed:
+                            raise ValueError("Archive exceeds 100 MB uncompressed size limit")
+                        dst_stream.write(chunk)
 
         packs = self.list_packs()
         created = next((p for p in packs if p["id"] == dest.name), {"id": dest.name, "name": dest.name, "count": 0})

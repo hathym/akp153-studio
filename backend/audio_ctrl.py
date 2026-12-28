@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 from typing import Any, Callable, Optional, TypeVar
 
 IS_WINDOWS = sys.platform == "win32"
@@ -55,7 +56,7 @@ if IS_WINDOWS:
         """Dedicated single-threaded STA COM apartment for all Windows Core Audio operations."""
 
         def __init__(self) -> None:
-            self._queue: queue.Queue[tuple[Callable[[], Any], queue.Queue[tuple[bool, Any]]]] = queue.Queue()
+            self._queue: queue.Queue[tuple[Callable[[], Any], queue.Queue[tuple[bool, Any]], float]] = queue.Queue(maxsize=32)
             self._started = False
             self._start_lock = threading.Lock()
             self._cached_meter: Any = None
@@ -75,17 +76,23 @@ if IS_WINDOWS:
             ensure_comtypes_cache_dir()
             comtypes.CoInitialize()
             while True:
-                fn, reply = self._queue.get()
+                fn, reply, deadline = self._queue.get()
+                if time.monotonic() > deadline:
+                    continue
                 try:
                     res = fn()
-                    reply.put((True, res))
+                    reply.put_nowait((True, res))
                 except Exception as exc:
-                    reply.put((False, exc))
+                    try:
+                        reply.put_nowait((False, exc))
+                    except queue.Full:
+                        pass
 
         def call(self, fn: Callable[[], T], timeout: float = 4.0) -> T:
             self._ensure_started()
             reply: queue.Queue[tuple[bool, Any]] = queue.Queue(maxsize=1)
-            self._queue.put((fn, reply))
+            deadline = time.monotonic() + timeout
+            self._queue.put((fn, reply, deadline), timeout=min(timeout, 0.5))
             ok, payload = reply.get(timeout=timeout)
             if not ok:
                 raise payload
@@ -617,6 +624,8 @@ def audio_status(kind: str) -> Optional[float]:
         def read():
             from pycaw.pycaw import AudioUtilities
             device = AudioUtilities.GetMicrophone() if mic else AudioUtilities.GetSpeakers()
+            if device is None:
+                return None
             ep = device.EndpointVolume
             return ep.GetMasterVolumeLevelScalar() * 100 if volume else bool(ep.GetMute())
         return _worker.call(read)

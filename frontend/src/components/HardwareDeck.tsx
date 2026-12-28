@@ -80,6 +80,7 @@ export function HardwareDeck({
   }
 
   const handleDragStart = (key: number) => (e: DragEvent<HTMLButtonElement>) => {
+    e.dataTransfer.setData('application/x-akp153-slot', String(key));
     e.dataTransfer.setData('text/plain', String(key));
     e.dataTransfer.effectAllowed = 'copyMove';
   };
@@ -101,8 +102,10 @@ export function HardwareDeck({
       onDropPreset(key, presetId);
       return;
     }
-    const src = Number(e.dataTransfer.getData('text/plain'));
-    if (Number.isNaN(src) || src === key) return;
+    const rawSlot = e.dataTransfer.getData('application/x-akp153-slot').trim();
+    if (!rawSlot) return;
+    const src = Number(rawSlot);
+    if (!Number.isInteger(src) || src < 0 || src >= ROWS * COLS || src === key) return;
     const copyMode = e.ctrlKey || e.altKey;
     onSwapKeys(src, key, copyMode);
   };
@@ -148,6 +151,7 @@ export function HardwareDeck({
               else onTriggerKey(key, false);
             }}
             onDragStart={handleDragStart(key)}
+            onDragEnd={() => setDragOverKey(null)}
             onDragOver={handleDragOver(key)}
             onDragLeave={handleDragLeave(key)}
             onDrop={handleDrop(key)}

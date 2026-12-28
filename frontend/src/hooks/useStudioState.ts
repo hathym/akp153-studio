@@ -67,7 +67,34 @@ export function useStudioState(onRemoteToast?: (title: string, tone?: string) =>
           setState(msg.payload as StudioState);
         } else if (msg.type === 'state') {
           const next = msg.payload as Omit<StudioState, 'meta'>;
-          setState((prev) => (prev ? { ...next, meta: prev.meta } : (next as StudioState)));
+          setState((prev) => {
+            if (!prev) return prev;
+            const merged: StudioState = { ...next, meta: prev.meta };
+            const sameTarget =
+              prev.active_profile_id === next.active_profile_id &&
+              prev.active_page_id === next.active_page_id &&
+              String(prev.folder_path) === String(next.folder_path);
+            if (sameTarget && prev.active_slots) {
+              const target: SlotTarget = {
+                profile: next.active_profile_id,
+                page: next.active_page_id,
+                folders: next.folder_path,
+              };
+              const nextActive = { ...(next.active_slots ?? {}) };
+              let preserved = false;
+              for (const kStr of Object.keys(prev.active_slots)) {
+                const k = Number(kStr);
+                if (Number.isInteger(k) && saves.hasPendingFor(target, k)) {
+                  nextActive[kStr] = prev.active_slots[kStr];
+                  preserved = true;
+                }
+              }
+              if (preserved) {
+                merged.active_slots = nextActive;
+              }
+            }
+            return merged;
+          });
         } else if (msg.type === 'previews') {
           const map = msg.payload as Record<string, string>;
           setState((prev) =>
@@ -186,7 +213,9 @@ export function useStudioState(onRemoteToast?: (title: string, tone?: string) =>
         };
       });
 
-      const snapshot: SlotConfig = JSON.parse(JSON.stringify(nextSlot));
+      const snapshot: SlotConfig = typeof structuredClone === 'function'
+        ? structuredClone(nextSlot)
+        : (JSON.parse(JSON.stringify(nextSlot)) as SlotConfig);
       return saves.schedule({ key, slot: snapshot, target }, immediate).then(() => ({ ok: true }));
     },
     [saves, state],

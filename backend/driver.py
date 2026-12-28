@@ -679,7 +679,7 @@ class AKP153Device:
         return self._asleep
 
     def open(self) -> "AKP153Device":
-        if self._handle is not None:
+        if self.is_open:
             return self
 
         if IS_WINDOWS:
@@ -713,10 +713,14 @@ class AKP153Device:
         else:
             raise OSError(f"Unsupported platform for USB HID driver: {sys.platform}")
 
-        self._sent_cache.clear()
-        self._asleep = False
-        self._write_report(b"\x00CRT\x00\x00DIS")
-        self._write_report(b"\x00CRT\x00\x00LIG\x00\x00\x00\x00")
+        try:
+            self._sent_cache.clear()
+            self._asleep = False
+            self._write_report(b"\x00CRT\x00\x00DIS")
+            self._write_report(b"\x00CRT\x00\x00LIG\x00\x00\x00\x00")
+        except Exception:
+            self.close()
+            raise
         return self
 
     def _open_macos(self) -> None:

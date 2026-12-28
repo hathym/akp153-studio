@@ -7,6 +7,7 @@ import copy
 import json
 from functools import wraps
 import platform
+import re
 import sys
 import threading
 import time
@@ -87,6 +88,8 @@ class PluginManager:
         self._visuals: dict[str, _RuntimeVisual] = {}
         self._active_pis: dict[str, tuple[str, str]] = {}  # context_id -> (plugin_uuid, action_uuid)
         self._running_apps_snapshot: set[str] = set()
+        self._timers: set[threading.Timer] = set()
+        self._stopped = False
 
         self.ws_host = ElgatoWsHost(
             on_plugin_registered=self._on_plugin_registered,
@@ -94,13 +97,59 @@ class PluginManager:
             on_pi_registered=self._on_pi_registered,
             on_pi_disconnected=self._on_pi_disconnected,
             on_message=self._on_ws_message,
+            validate_registration=self._validate_ws_registration,
         )
 
         self.reload_manifests()
 
+    def _validate_ws_registration(self, role: str, cid: str) -> bool:
+        if role == "plugin":
+            with self._lock:
+                return cid in self._uuid_to_id
+        if role == "pi":
+            with self._lock:
+                if cid in self._visible_by_context or cid in self._active_pis:
+                    return True
+            return self._find_slot_by_context(cid) is not None
+        return False
+
+    def _schedule_timer(self, delay: float, fn: Any) -> None:
+        with self._lock:
+            if self._stopped:
+                return
+            timer_ref: list[threading.Timer] = []
+
+            def _wrapped() -> None:
+                with self._lock:
+                    if timer_ref:
+                        self._timers.discard(timer_ref[0])
+                    if self._stopped:
+                        return
+                try:
+                    fn()
+                except Exception:
+                    pass
+
+            t = threading.Timer(delay, _wrapped)
+            t.daemon = True
+            timer_ref.append(t)
+            self._timers.add(t)
+        t.start()
+
+    def _cancel_timers(self) -> None:
+        with self._lock:
+            timers = list(self._timers)
+            self._timers.clear()
+        for t in timers:
+            try:
+                t.cancel()
+            except Exception:
+                pass
+
     # --- Startup & Shutdown ---
     def reload_manifests(self) -> None:
         found = self.installer.discover_installed()
+        stale_procs: list[PluginProcess] = []
         with self._lock:
             self.manifests.clear()
             self._uuid_to_id.clear()
@@ -116,11 +165,17 @@ class PluginManager:
                     )
                 else:
                     self.processes[m.plugin_id].manifest = m
-            # Prune removed processes
+            # Collect removed processes and stop them outside self._lock to avoid AB-BA deadlock
             for stale_id in list(self.processes.keys()):
                 if stale_id not in self.manifests:
-                    proc = self.processes.pop(stale_id)
-                    proc.stop()
+                    stale_procs.append(self.processes.pop(stale_id))
+            # Evict stale visuals for uninstalled plugins
+            active_pids = set(self.manifests.keys())
+            for ctx_id, vc in list(self._visible_by_context.items()):
+                if vc.plugin_id not in active_pids:
+                    self._visuals.pop(ctx_id, None)
+        for proc in stale_procs:
+            proc.stop()
 
     def refresh_node_runtime(self) -> dict[str, Any]:
         info = detect_node_runtime(self.data_dir)
@@ -129,6 +184,8 @@ class PluginManager:
         return dict(info)
 
     async def start_async(self) -> int:
+        with self._lock:
+            self._stopped = False
         port = await self.ws_host.start_in_loop()
         self.refresh_node_runtime()
         self.reload_manifests()
@@ -138,6 +195,8 @@ class PluginManager:
         return port
 
     def start(self, loop: Optional[asyncio.AbstractEventLoop] = None) -> int:
+        with self._lock:
+            self._stopped = False
         if loop is not None and not self.ws_host.is_running:
             self.ws_host.start(loop)
         self.refresh_node_runtime()
@@ -148,20 +207,24 @@ class PluginManager:
 
     async def stop_async(self) -> None:
         with self._lock:
+            self._stopped = True
             procs = list(self.processes.values())
             self._visible_by_context.clear()
             self._visible_by_slot.clear()
             self._active_pis.clear()
+        self._cancel_timers()
         for proc in procs:
             proc.stop()
         await self.ws_host.stop_async()
 
     def stop(self) -> None:
         with self._lock:
+            self._stopped = True
             procs = list(self.processes.values())
             self._visible_by_context.clear()
             self._visible_by_slot.clear()
             self._active_pis.clear()
+        self._cancel_timers()
         for proc in procs:
             proc.stop()
         self.ws_host.stop()
@@ -257,12 +320,12 @@ class PluginManager:
         self.installer.set_prefs(plugin_id, enabled=bool(enabled))
         with self._lock:
             proc = self.processes.get(plugin_id)
+            visible_uses = any(vc.plugin_id == plugin_id for vc in self._visible_by_context.values())
         if enabled:
             if proc is not None:
                 proc.reset_crash_history()
             # Start immediately if any visible slot uses it or auto_start is set
             prefs = self.installer.get_prefs(plugin_id)
-            visible_uses = any(vc.plugin_id == plugin_id for vc in self._visible_by_context.values())
             if prefs.get("auto_start") or visible_uses:
                 self.ensure_plugin_running(plugin_id)
         else:
@@ -289,9 +352,24 @@ class PluginManager:
         self._notify_plugin_status_change(plugin_id)
         return self.get_plugin_state(plugin_id) or {}
 
+    def _stop_all_matching_for_overwrite(self, hint_name: str = "") -> list[str]:
+        """Stop running plugins that may be overwritten during re-import."""
+        stopped: list[str] = []
+        with self._lock:
+            items = list(self.processes.items())
+        clean = re.sub(r"[^a-zA-Z0-9._-]+", "_", Path(hint_name).stem).strip("_") if hint_name else ""
+        candidates = {hint_name, clean, f"{clean}.sdPlugin"} if hint_name else set()
+        for pid, proc in items:
+            if (not candidates or pid in candidates) and proc.is_alive():
+                proc.stop()
+                stopped.append(pid)
+        return stopped
+
     @_serialized_install
     def import_archive(self, filename: str, raw_bytes: bytes, *, catalog_id: str = "") -> dict[str, Any]:
         source = "openaction" if catalog_id else "upload"
+        # Stop matching running plugin before overwriting its directory (avoids Windows file locks)
+        self._stop_all_matching_for_overwrite(catalog_id or filename)
         manifest = self.installer.import_archive(filename, raw_bytes, enable=True, source=source)
         self.installer.set_prefs(manifest.plugin_id, catalog_id=catalog_id)
         self.reload_manifests()
@@ -301,6 +379,7 @@ class PluginManager:
 
     @_serialized_install
     def import_local_directory(self, path_str: str) -> dict[str, Any]:
+        self._stop_all_matching_for_overwrite(Path(path_str).name)
         manifest = self.installer.import_from_directory(Path(path_str), enable=True, source="local")
         self.reload_manifests()
         self.engine.add_log("ok", f"Imported Elgato plugin: {manifest.name} v{manifest.version}")
@@ -311,9 +390,13 @@ class PluginManager:
     def uninstall_plugin(self, plugin_id: str) -> bool:
         with self._lock:
             proc = self.processes.get(plugin_id)
+            stale_ctxs = [ctx for ctx, vc in self._visible_by_context.items() if vc.plugin_id == plugin_id]
         if proc is not None:
             proc.stop()
         removed = self.installer.uninstall_plugin(plugin_id)
+        with self._lock:
+            for ctx in stale_ctxs:
+                self._visuals.pop(ctx, None)
         self.reload_manifests()
         if removed:
             self.engine.add_log("info", f"Uninstalled plugin: {plugin_id}")
@@ -422,12 +505,14 @@ class PluginManager:
 
     def _on_process_exit(self, plugin_id: str, _code: int) -> None:
         with self._lock:
+            if self._stopped:
+                return
             proc = self.processes.get(plugin_id)
             visible_uses = any(vc.plugin_id == plugin_id for vc in self._visible_by_context.values())
         if proc is not None and visible_uses and proc.can_auto_restart():
             prefs = self.installer.get_prefs(plugin_id)
             if prefs.get("enabled", True):
-                threading.Timer(2.0, lambda: self.ensure_plugin_running(plugin_id)).start()
+                self._schedule_timer(2.0, lambda: self.ensure_plugin_running(plugin_id))
 
     # --- Visibility & Context Lifecycle ---
     def _coords(self, slot_key: int) -> dict[str, int]:
@@ -768,9 +853,11 @@ class PluginManager:
         elif event == "logMessage":
             text = str(payload.get("message") or "").strip()
             if text:
-                pid = self._uuid_to_id.get(client_id) if role == "plugin" else None
-                if pid and pid in self.processes:
-                    self.processes[pid].append_log("plugin", text)
+                with self._lock:
+                    pid = self._uuid_to_id.get(client_id) if role == "plugin" else None
+                    proc = self.processes.get(pid) if pid else None
+                if proc is not None:
+                    proc.append_log("plugin", text)
                 self.engine.add_log("info", f"[plugin:{client_id}] {text[:300]}")
         elif event == "sendToPlugin" and context_id:
             puuid = self._plugin_uuid_for_context(context_id)
@@ -947,9 +1034,7 @@ class PluginManager:
         if vc is not None:
             slot_key = vc.slot_key
             self.engine.render_slot(slot_key)
-            t = threading.Timer(1.55, lambda: self.engine.render_slot(slot_key))
-            t.daemon = True
-            t.start()
+            self._schedule_timer(1.55, lambda: self.engine.render_slot(slot_key))
 
     # --- Visual Resolution for Renderer ---
     def get_tile_visual(self, slot_cfg: dict[str, Any], *, size: int = 190) -> Optional[dict[str, Any]]:
@@ -1075,7 +1160,8 @@ class PluginManager:
         loc = self._find_slot_by_context(context_id)
         if loc is not None:
             pid = str(((loc[0].get("action") or {}).get("params") or {}).get("plugin_id") or "")
-            m = self.manifests.get(pid)
+            with self._lock:
+                m = self.manifests.get(pid)
             if m is not None:
                 return m.uuid
         return ""

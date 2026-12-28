@@ -287,14 +287,22 @@ class ObsTallyMonitor:
     def set_recording(self, active: bool, duration_ms=None, paused=False) -> None:
         with self._lock:
             now = time.monotonic()
-            if not active:
+            if paused:
+                if duration_ms is not None:
+                    self._record_seconds = max(0, duration_ms / 1000)
+                elif self._record_started is not None:
+                    self._record_seconds += now - self._record_started
+                self._record_started = None
+            elif not active:
                 self._record_seconds = 0.0
-            elif duration_ms is not None:
-                self._record_seconds = max(0, duration_ms / 1000)
-            elif self._record_started is not None:
-                self._record_seconds += now - self._record_started
-            self._record_started = now if active and not paused else None
-        if active:
+                self._record_started = None
+            else:
+                if duration_ms is not None:
+                    self._record_seconds = max(0, duration_ms / 1000)
+                elif self._record_started is not None:
+                    self._record_seconds += now - self._record_started
+                self._record_started = now
+        if active or paused:
             self._update(recording=True)
         else:
             self._update(recording=False, chapter_count=0)
@@ -457,8 +465,21 @@ class ObsTallyMonitor:
                     )
                 )
 
+            conn_sig = (
+                str(cfg.get("host") or "127.0.0.1").strip(),
+                int(cfg.get("port") or 4455),
+                str(cfg.get("password") or ""),
+            )
             while not self._stop.is_set():
-                if not (self._get_obs_cfg() or {}).get("tally_enabled"):
+                cur_cfg = self._get_obs_cfg() or {}
+                if not cur_cfg.get("tally_enabled"):
+                    break
+                cur_sig = (
+                    str(cur_cfg.get("host") or "127.0.0.1").strip(),
+                    int(cur_cfg.get("port") or 4455),
+                    str(cur_cfg.get("password") or ""),
+                )
+                if cur_sig != conn_sig:
                     break
                 try:
                     raw = await asyncio.wait_for(ws.recv(), timeout=2.0)

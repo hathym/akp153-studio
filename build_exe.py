@@ -189,7 +189,8 @@ def _build_nuitka(
     if not _has_module(py_exe, "nuitka"):
         raise RuntimeError(
             f"Nuitka is not installed in {py_exe}. Install it with:\n"
-            f'  "{py_exe}" -m pip install -r requirements.txt nuitka ordered-set zstandard'
+            "  uv sync --group build\n"
+            f'  (or "{py_exe}" -m pip install -r requirements.txt nuitka ordered-set zstandard)'
         )
     if not STATIC_DIR.is_dir() or not (STATIC_DIR / "index.html").is_file():
         raise RuntimeError("static/index.html is missing. Run without --skip-frontend first.")

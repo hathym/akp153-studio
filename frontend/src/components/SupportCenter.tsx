@@ -212,7 +212,7 @@ export function SupportCenter({ view, setView, device, templates, onSettings }: 
                 })}>Check now</Button>
               </div>
               {updates}
-              {status?.available && <a href={status.url} target="_blank" rel="noreferrer">
+              {status?.available && status.url && /^https?:\/\//i.test(status.url) && <a href={status.url} target="_blank" rel="noopener noreferrer">
                 View v{status.latest} release notes and downloads</a>}
               {status?.checked_at ? <Text size="xs" tone="muted">
                 {status.available ? '' : 'No newer stable release. '}Last checked {new Date(status.checked_at * 1000).toLocaleString()}

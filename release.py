@@ -51,6 +51,8 @@ import build_exe
 
 ROOT = Path(__file__).resolve().parent
 BACKEND_INIT = ROOT / "backend" / "__init__.py"
+PYPROJECT_TOML = ROOT / "pyproject.toml"
+UV_LOCK = ROOT / "uv.lock"
 FRONTEND_PKG = ROOT / "frontend" / "package.json"
 UDEV_RULES = ROOT / "contrib" / "70-akp153-studio.rules"
 LICENSE_FILE = ROOT / "LICENSE"
@@ -98,7 +100,7 @@ def bump_version(current: str, part: str) -> str:
 
 
 def sync_version_files(version: str) -> list[Path]:
-    """Synchronize backend, frontend and npm lockfile versions."""
+    """Synchronize backend, pyproject.toml, uv.lock, frontend and npm lockfile versions."""
     updated: list[Path] = []
 
     if BACKEND_INIT.is_file():
@@ -115,6 +117,30 @@ def sync_version_files(version: str) -> list[Path]:
         if new != orig:
             BACKEND_INIT.write_text(new, encoding="utf-8")
             updated.append(BACKEND_INIT)
+
+    if PYPROJECT_TOML.is_file():
+        orig_py = PYPROJECT_TOML.read_text(encoding="utf-8")
+        new_py = re.sub(
+            r'(?m)^(version\s*=\s*")([^"]+)(")',
+            rf"\g<1>{version}\g<3>",
+            orig_py,
+            count=1,
+        )
+        if new_py != orig_py:
+            PYPROJECT_TOML.write_text(new_py, encoding="utf-8")
+            updated.append(PYPROJECT_TOML)
+
+    if UV_LOCK.is_file():
+        orig_uv = UV_LOCK.read_text(encoding="utf-8")
+        new_uv = re.sub(
+            r'(name\s*=\s*"akp153-studio"\s*\nversion\s*=\s*")([^"]+)(")',
+            rf"\g<1>{version}\g<3>",
+            orig_uv,
+            count=1,
+        )
+        if new_uv != orig_uv:
+            UV_LOCK.write_text(new_uv, encoding="utf-8")
+            updated.append(UV_LOCK)
 
     if FRONTEND_PKG.is_file():
         orig_pkg = FRONTEND_PKG.read_text(encoding="utf-8")
@@ -293,8 +319,24 @@ def _ensure_appimagetool(arch: str) -> Path:
     if not tool_path.is_file():
         url = f"https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-{appimage_arch}.AppImage"
         print(f"==> Downloading appimagetool ({appimage_arch}) from GitHub...", flush=True)
-        urllib.request.urlretrieve(url, tool_path)
-        tool_path.chmod(0o755)
+        tmp_path = tool_path.with_suffix(".AppImage.tmp")
+        try:
+            urllib.request.urlretrieve(url, tmp_path)
+            head = tmp_path.read_bytes()[:4]
+            if head != b"\x7fELF":
+                raise RuntimeError("Downloaded appimagetool is not a valid ELF binary")
+            expected_sha = os.environ.get("AKP153_APPIMAGETOOL_SHA256", "").strip().lower()
+            if expected_sha:
+                actual_sha = sha256_file(tmp_path).lower()
+                if actual_sha != expected_sha:
+                    raise RuntimeError(
+                        f"appimagetool SHA-256 mismatch: expected {expected_sha}, got {actual_sha}"
+                    )
+            tmp_path.chmod(0o755)
+            tmp_path.replace(tool_path)
+        except Exception:
+            tmp_path.unlink(missing_ok=True)
+            raise
     return tool_path
 
 
@@ -569,7 +611,7 @@ def build_linux_via_wsl(
             "One-time setup inside WSL (Ubuntu/Debian):\n"
             "  sudo apt-get update && sudo apt-get install -y build-essential patchelf\n"
             "  # Ensure Python 3.12+ venv with requirements + Nuitka:\n"
-            "  uv sync --group build\n"
+            "  UV_PROJECT_ENVIRONMENT=.venv-linux-build uv sync --group build\n"
             "Then re-run with: python release.py --version "
             f"{version} --wsl {distro or 'Ubuntu-20.04'}"
         )

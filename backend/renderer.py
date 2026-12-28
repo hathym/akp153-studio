@@ -277,7 +277,8 @@ def get_wallpaper_slice(wallpaper_path: Optional[Path], slot_key: int, size: int
     slices = _WALLPAPER_CACHE.get(cache_key)
     if slices is None:
         try:
-            src = Image.open(wallpaper_path).convert("RGB")
+            with Image.open(wallpaper_path) as raw_img:
+                src = raw_img.convert("RGB")
             canvas_w, canvas_h = 6 * 100, 3 * 100
             iw, ih = src.size
             ratio = max(canvas_w / max(1, iw), canvas_h / max(1, ih))

@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 
 IS_WINDOWS = sys.platform == "win32"
 IS_LINUX = sys.platform.startswith("linux")
@@ -436,10 +437,13 @@ def clipboard_set(text: str) -> None:
             if not hmem:
                 return
             ptr = _kernel32.GlobalLock(hmem)
-            if ptr:
-                ctypes.memmove(ptr, encoded, len(encoded))
-                _kernel32.GlobalUnlock(hmem)
-                _user32.SetClipboardData(CF_UNICODETEXT, hmem)
+            if not ptr:
+                _kernel32.GlobalFree(hmem)
+                return
+            ctypes.memmove(ptr, encoded, len(encoded))
+            _kernel32.GlobalUnlock(hmem)
+            if not _user32.SetClipboardData(CF_UNICODETEXT, hmem):
+                _kernel32.GlobalFree(hmem)
         finally:
             _user32.CloseClipboard()
         return
@@ -460,11 +464,11 @@ def clipboard_set(text: str) -> None:
                 assert proc.stdin is not None
                 proc.stdin.write(data.encode("utf-8"))
                 proc.stdin.close()
-                # wl-copy and xclip fork/stay resident to serve paste requests; do not block forever
+                # wl-copy and xclip may stay resident to serve paste requests; reap asynchronously to avoid zombies
                 try:
                     proc.wait(timeout=0.4)
                 except subprocess.TimeoutExpired:
-                    pass
+                    threading.Thread(target=proc.wait, daemon=True).start()
                 return
             except Exception:
                 continue

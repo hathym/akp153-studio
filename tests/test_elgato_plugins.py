@@ -421,31 +421,38 @@ with ws_client.connect(f"ws://127.0.0.1:{port}") as ws:
 
 class TestPluginSecurityOverLan(unittest.TestCase):
     def test_lan_clients_blocked_from_plugin_admin_and_ws_port_redacted(self) -> None:
+        from unittest.mock import patch
         from starlette.testclient import TestClient
         import backend.server as srv
+        from backend.engine import StudioEngine
 
-        token = str(srv.engine.config.get("companion_token") or "")
-        self.assertTrue(token)
+        with tempfile.TemporaryDirectory() as tmp:
+            iso_engine = StudioEngine(Path(tmp))
+            token = str(iso_engine.config.get("companion_token") or "")
+            self.assertTrue(token)
+            try:
+                with patch.object(srv, "engine", iso_engine):
+                    with TestClient(srv.app, client=("127.0.0.1", 50010)) as local_client:
+                        r_local = local_client.get("/api/plugins")
+                        self.assertEqual(r_local.status_code, 200)
+                        local_rt = r_local.json()["runtime"]
+                        self.assertGreater(local_rt["ws_port"], 0)
 
-        with TestClient(srv.app, client=("127.0.0.1", 50010)) as local_client:
-            r_local = local_client.get("/api/plugins")
-            self.assertEqual(r_local.status_code, 200)
-            local_rt = r_local.json()["runtime"]
-            self.assertGreater(local_rt["ws_port"], 0)
+                    with TestClient(srv.app, client=("192.168.1.44", 50011)) as lan_client:
+                        hdrs = {"X-Companion-Token": token}
+                        # LAN state must redact plugin ws_port to 0
+                        r_state = lan_client.get("/api/state", headers=hdrs)
+                        self.assertEqual(r_state.status_code, 200)
+                        self.assertEqual(r_state.json()["plugins_state"]["runtime"]["ws_port"], 0)
 
-        with TestClient(srv.app, client=("192.168.1.44", 50011)) as lan_client:
-            hdrs = {"X-Companion-Token": token}
-            # LAN state must redact plugin ws_port to 0
-            r_state = lan_client.get("/api/state", headers=hdrs)
-            self.assertEqual(r_state.status_code, 200)
-            self.assertEqual(r_state.json()["plugins_state"]["runtime"]["ws_port"], 0)
-
-            # All plugin management and static plugin routes must be 403 over LAN
-            self.assertEqual(lan_client.get("/api/plugins", headers=hdrs).status_code, 403)
-            self.assertEqual(lan_client.get("/api/plugins/scan-external", headers=hdrs).status_code, 403)
-            self.assertEqual(lan_client.get("/api/plugins/catalog", headers=hdrs).status_code, 403)
-            self.assertEqual(lan_client.post("/api/plugins/catalog/install", headers=hdrs, json={"id": "x"}).status_code, 403)
-            self.assertEqual(lan_client.get("/plugins/fake.sdPlugin/manifest.json", headers=hdrs).status_code, 403)
+                        # All plugin management and static plugin routes must be 403 over LAN
+                        self.assertEqual(lan_client.get("/api/plugins", headers=hdrs).status_code, 403)
+                        self.assertEqual(lan_client.get("/api/plugins/scan-external", headers=hdrs).status_code, 403)
+                        self.assertEqual(lan_client.get("/api/plugins/catalog", headers=hdrs).status_code, 403)
+                        self.assertEqual(lan_client.post("/api/plugins/catalog/install", headers=hdrs, json={"id": "x"}).status_code, 403)
+                        self.assertEqual(lan_client.get("/plugins/fake.sdPlugin/manifest.json", headers=hdrs).status_code, 403)
+            finally:
+                iso_engine.stop()
 
 
 if __name__ == "__main__":

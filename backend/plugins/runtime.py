@@ -136,11 +136,14 @@ class PluginProcess:
         with self._lock:
             return list(self.logs)
 
+    def _set_status_unlocked(self, status: str, error: str = "") -> None:
+        self.status = status
+        if error or status in ("running", "stopped"):
+            self.last_error = error
+
     def _set_status(self, status: str, error: str = "") -> None:
         with self._lock:
-            self.status = status
-            if error or status in ("running", "stopped"):
-                self.last_error = error
+            self._set_status_unlocked(status, error)
         self._on_status_change(self.manifest.plugin_id)
 
     def mark_registered(self) -> None:
@@ -155,6 +158,8 @@ class PluginProcess:
             return self._proc is not None and self._proc.poll() is None
 
     def start(self, *, port: int, info_json: str, node_info: dict[str, Any]) -> bool:
+        notify = False
+        started = False
         with self._lock:
             if self._proc is not None and self._proc.poll() is None:
                 return True
@@ -162,74 +167,80 @@ class PluginProcess:
 
             kind = self.manifest.runtime_kind
             if kind == "unsupported":
-                self._set_status("unsupported", "; ".join(self.manifest.warnings) or "Unsupported plugin on this OS")
-                return False
-            if kind == "html":
-                self._set_status("unsupported", "Legacy HTML plugins are not supported as background processes")
-                return False
-
-            entry = (self.manifest.plugin_dir / self.manifest.code_path).resolve()
-            if not entry.is_file():
-                self._set_status("error", f"Entry point missing: {self.manifest.code_path}")
-                return False
-
-            sdk_args = [
-                "-port",
-                str(port),
-                "-pluginUUID",
-                self.manifest.uuid,
-                "-registerEvent",
-                "registerPlugin",
-                "-info",
-                info_json,
-            ]
-
-            if kind == "nodejs":
-                if not node_info.get("available") or not node_info.get("executable"):
-                    self._set_status(
-                        "error",
-                        f"Node.js runtime required (manifest requests Node {self.manifest.nodejs_version or '20+'}).",
-                    )
-                    return False
-                cmd = [str(node_info["executable"]), str(entry), *sdk_args]
-            elif entry.suffix.lower() == ".py":
-                if is_frozen():
-                    cmd = [str(get_launch_executable()), "--run-script", str(entry), *sdk_args]
+                self._set_status_unlocked("unsupported", "; ".join(self.manifest.warnings) or "Unsupported plugin on this OS")
+                notify = True
+            elif kind == "html":
+                self._set_status_unlocked("unsupported", "Legacy HTML plugins are not supported as background processes")
+                notify = True
+            else:
+                entry = (self.manifest.plugin_dir / self.manifest.code_path).resolve()
+                if not entry.is_file():
+                    self._set_status_unlocked("error", f"Entry point missing: {self.manifest.code_path}")
+                    notify = True
                 else:
-                    cmd = [sys.executable, str(entry), *sdk_args]
-            else:
-                cmd = [str(entry), *sdk_args]
+                    sdk_args = [
+                        "-port",
+                        str(port),
+                        "-pluginUUID",
+                        self.manifest.uuid,
+                        "-registerEvent",
+                        "registerPlugin",
+                        "-info",
+                        info_json,
+                    ]
 
-            popen_kwargs: dict[str, Any] = {
-                "cwd": str(self.manifest.plugin_dir),
-                "stdout": subprocess.PIPE,
-                "stderr": subprocess.PIPE,
-                "text": True,
-                "encoding": "utf-8",
-                "errors": "replace",
-                "bufsize": 1,
-            }
-            if IS_WINDOWS:
-                popen_kwargs["creationflags"] = _NO_WINDOW | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-            else:
-                popen_kwargs["start_new_session"] = True
+                    cmd: Optional[list[str]] = None
+                    if kind == "nodejs":
+                        if not node_info.get("available") or not node_info.get("executable"):
+                            self._set_status_unlocked(
+                                "error",
+                                f"Node.js runtime required (manifest requests Node {self.manifest.nodejs_version or '20+'}).",
+                            )
+                            notify = True
+                        else:
+                            cmd = [str(node_info["executable"]), str(entry), *sdk_args]
+                    elif entry.suffix.lower() == ".py":
+                        if is_frozen():
+                            cmd = [str(get_launch_executable()), "--run-script", str(entry), *sdk_args]
+                        else:
+                            cmd = [sys.executable, str(entry), *sdk_args]
+                    else:
+                        cmd = [str(entry), *sdk_args]
 
-            try:
-                proc = subprocess.Popen(cmd, **popen_kwargs)
-            except Exception as exc:
-                self._set_status("error", f"Failed to launch plugin: {exc}")
-                self.append_log("stderr", f"Launch error: {exc}")
-                return False
+                    if cmd is not None:
+                        popen_kwargs: dict[str, Any] = {
+                            "cwd": str(self.manifest.plugin_dir),
+                            "stdout": subprocess.PIPE,
+                            "stderr": subprocess.PIPE,
+                            "text": True,
+                            "encoding": "utf-8",
+                            "errors": "replace",
+                            "bufsize": 1,
+                        }
+                        if IS_WINDOWS:
+                            popen_kwargs["creationflags"] = _NO_WINDOW | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+                        else:
+                            popen_kwargs["start_new_session"] = True
 
-            self._proc = proc
-            self.pid = proc.pid
-            self.append_log("system", f"Started PID {proc.pid} ({kind})")
-            self._set_status("starting", "")
-
-            threading.Thread(target=self._pump_stream, args=(proc.stdout, "stdout"), daemon=True).start()
-            threading.Thread(target=self._pump_stream, args=(proc.stderr, "stderr"), daemon=True).start()
-            threading.Thread(target=self._watch_exit, args=(proc,), daemon=True).start()
-            return True
+                        try:
+                            proc = subprocess.Popen(cmd, **popen_kwargs)
+                        except Exception as exc:
+                            self._set_status_unlocked("error", f"Failed to launch plugin: {exc}")
+                            self.append_log("stderr", f"Launch error: {exc}")
+                            notify = True
+                        else:
+                            self._proc = proc
+                            self.pid = proc.pid
+                            self.append_log("system", f"Started PID {proc.pid} ({kind})")
+                            self._set_status_unlocked("starting", "")
+                            notify = True
+                            started = True
+                            threading.Thread(target=self._pump_stream, args=(proc.stdout, "stdout"), daemon=True).start()
+                            threading.Thread(target=self._pump_stream, args=(proc.stderr, "stderr"), daemon=True).start()
+                            threading.Thread(target=self._watch_exit, args=(proc,), daemon=True).start()
+        if notify:
+            self._on_status_change(self.manifest.plugin_id)
+        return started
 
     def _pump_stream(self, stream: Any, name: str) -> None:
         if stream is None:
@@ -290,25 +301,61 @@ class PluginProcess:
         pid = proc.pid
         try:
             if proc.poll() is None:
-                proc.terminate()
-                try:
-                    proc.wait(timeout=2.0)
-                except subprocess.TimeoutExpired:
-                    if IS_WINDOWS:
-                        subprocess.run(
-                            ["taskkill", "/PID", str(pid), "/T", "/F"],
-                            capture_output=True,
-                            timeout=4.0,
-                            creationflags=_NO_WINDOW,
-                        )
-                    else:
+                if IS_WINDOWS:
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=2.0)
+                    except subprocess.TimeoutExpired:
+                        pass
+                    # Always reap any child processes in the tree on Windows
+                    subprocess.run(
+                        ["taskkill", "/PID", str(pid), "/T", "/F"],
+                        capture_output=True,
+                        timeout=4.0,
+                        creationflags=_NO_WINDOW,
+                    )
+                    try:
+                        proc.wait(timeout=2.0)
+                    except subprocess.TimeoutExpired:
+                        pass
+                else:
+                    pgid = None
+                    try:
+                        pgid = os.getpgid(pid)
+                    except OSError:
+                        pgid = None
+                    try:
+                        if pgid is not None:
+                            os.killpg(pgid, signal.SIGTERM)
+                        else:
+                            proc.terminate()
+                    except OSError:
+                        proc.terminate()
+                    try:
+                        proc.wait(timeout=2.0)
+                    except subprocess.TimeoutExpired:
                         try:
-                            os.killpg(os.getpgid(pid), signal.SIGKILL)
-                        except Exception:
+                            if pgid is not None:
+                                os.killpg(pgid, signal.SIGKILL)
+                            else:
+                                proc.kill()
+                        except OSError:
                             proc.kill()
+                        try:
+                            proc.wait(timeout=2.0)
+                        except subprocess.TimeoutExpired:
+                            pass
+                    else:
+                        # Clean up any orphaned grandchildren in the process group
+                        if pgid is not None:
+                            try:
+                                os.killpg(pgid, signal.SIGKILL)
+                            except OSError:
+                                pass
         except Exception:
             try:
                 proc.kill()
+                proc.wait(timeout=1.0)
             except Exception:
                 pass
         finally:

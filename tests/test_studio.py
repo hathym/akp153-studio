@@ -86,57 +86,58 @@ class TestIconPackSecurity(unittest.TestCase):
 
 class TestLanSecurityMiddleware(unittest.TestCase):
     def test_lan_security_blocks_unauthenticated_and_admin_routes(self) -> None:
+        from unittest.mock import patch
         from starlette.testclient import TestClient
         import backend.server as srv
+        from backend.engine import StudioEngine
 
-        orig_llm = dict(srv.engine.config.get("llm") or {})
-        orig_obs = dict(srv.engine.config.get("obs") or {})
-        token = str(srv.engine.config.get("companion_token") or "")
-        self.assertTrue(token)
+        with tempfile.TemporaryDirectory() as tmp:
+            iso_engine = StudioEngine(Path(tmp))
+            token = str(iso_engine.config.get("companion_token") or "")
+            self.assertTrue(token)
+            iso_engine.config["llm"]["api_key"] = "sk-unit-test-secret"
+            iso_engine.config["obs"]["password"] = "obs-unit-test-secret"
+            try:
+                with patch.object(srv, "engine", iso_engine):
+                    # 1. Localhost: export must redact secrets by default
+                    with TestClient(srv.app, client=("127.0.0.1", 50000)) as local_client:
+                        exp = local_client.get("/api/config/export")
+                        self.assertEqual(exp.status_code, 200)
+                        exp_cfg = exp.json()
+                        self.assertEqual(exp_cfg["llm"]["api_key"], "")
+                        self.assertEqual(exp_cfg["obs"]["password"], "")
+                        self.assertEqual(exp_cfg["companion_token"], "")
 
-        srv.engine.config["llm"]["api_key"] = "sk-unit-test-secret"
-        srv.engine.config["obs"]["password"] = "obs-unit-test-secret"
-        try:
-            # 1. Localhost: export must redact secrets by default
-            with TestClient(srv.app, client=("127.0.0.1", 50000)) as local_client:
-                exp = local_client.get("/api/config/export")
-                self.assertEqual(exp.status_code, 200)
-                exp_cfg = exp.json()
-                self.assertEqual(exp_cfg["llm"]["api_key"], "")
-                self.assertEqual(exp_cfg["obs"]["password"], "")
-                self.assertEqual(exp_cfg["companion_token"], "")
+                    # 2. Remote LAN client without token -> 403
+                    with TestClient(srv.app, client=("192.168.1.99", 50001)) as lan_client:
+                        r_no_tok = lan_client.get("/api/state")
+                        self.assertEqual(r_no_tok.status_code, 403)
 
-            # 2. Remote LAN client without token -> 403
-            with TestClient(srv.app, client=("192.168.1.99", 50001)) as lan_client:
-                r_no_tok = lan_client.get("/api/state")
-                self.assertEqual(r_no_tok.status_code, 403)
+                        # 3. Remote LAN client with valid token -> allowed on /api/state (redacted!)
+                        r_state = lan_client.get("/api/state", headers={"X-Companion-Token": token})
+                        self.assertEqual(r_state.status_code, 200)
+                        st_cfg = r_state.json()["config"]
+                        self.assertEqual(st_cfg["llm"]["api_key"], "")
+                        self.assertEqual(st_cfg["obs"]["password"], "")
+                        self.assertEqual(st_cfg["companion_token"], "")
 
-                # 3. Remote LAN client with valid token -> allowed on /api/state (redacted!)
-                r_state = lan_client.get("/api/state", headers={"X-Companion-Token": token})
-                self.assertEqual(r_state.status_code, 200)
-                st_cfg = r_state.json()["config"]
-                self.assertEqual(st_cfg["llm"]["api_key"], "")
-                self.assertEqual(st_cfg["obs"]["password"], "")
-                self.assertEqual(st_cfg["companion_token"], "")
-
-                # 4. Remote LAN client with valid token -> BLOCKED on RCE/admin endpoints
-                for method, path, body in [
-                    ("PUT", "/api/slots/0", {"action": {"type": "shell", "params": {"command": "calc"}}}),
-                    ("PATCH", "/api/settings", {"auto_switch": False}),
-                    ("POST", "/api/config/import", {}),
-                    ("GET", "/api/config/export", None),
-                    ("POST", "/api/llm/generate-profile", {"description": "test"}),
-                ]:
-                    res = lan_client.request(
-                        method,
-                        path,
-                        json=body,
-                        headers={"X-Companion-Token": token},
-                    )
-                    self.assertEqual(res.status_code, 403, f"Expected 403 for LAN {method} {path}")
-        finally:
-            srv.engine.config["llm"] = orig_llm
-            srv.engine.config["obs"] = orig_obs
+                        # 4. Remote LAN client with valid token -> BLOCKED on RCE/admin endpoints
+                        for method, path, body in [
+                            ("PUT", "/api/slots/0", {"action": {"type": "shell", "params": {"command": "calc"}}}),
+                            ("PATCH", "/api/settings", {"auto_switch": False}),
+                            ("POST", "/api/config/import", {}),
+                            ("GET", "/api/config/export", None),
+                            ("POST", "/api/llm/generate-profile", {"description": "test"}),
+                        ]:
+                            res = lan_client.request(
+                                method,
+                                path,
+                                json=body,
+                                headers={"X-Companion-Token": token},
+                            )
+                            self.assertEqual(res.status_code, 403, f"Expected 403 for LAN {method} {path}")
+            finally:
+                iso_engine.stop()
 
 
 class TestObsChapterAndMuteTally(unittest.TestCase):
@@ -332,23 +333,29 @@ class TestPackagingAndDesktopOptions(unittest.TestCase):
         from unittest import mock
         from starlette.testclient import TestClient
         import backend.server as srv
+        from backend.engine import StudioEngine
 
         cfg = create_default_config()
         self.assertFalse(cfg["open_in_browser"])
 
-        token = str(srv.engine.config.get("companion_token") or "")
-        with mock.patch("backend.server.webbrowser.open") as mock_open:
-            with TestClient(srv.app, client=("127.0.0.1", 50010)) as local_client:
-                resp = local_client.post("/api/open-browser")
-                self.assertEqual(resp.status_code, 200)
-                self.assertTrue(resp.json()["ok"])
-                mock_open.assert_called_once()
+        with tempfile.TemporaryDirectory() as tmp:
+            iso_engine = StudioEngine(Path(tmp))
+            token = str(iso_engine.config.get("companion_token") or "")
+            try:
+                with mock.patch.object(srv, "engine", iso_engine), mock.patch("backend.server.webbrowser.open") as mock_open:
+                    with TestClient(srv.app, client=("127.0.0.1", 50010)) as local_client:
+                        resp = local_client.post("/api/open-browser")
+                        self.assertEqual(resp.status_code, 200)
+                        self.assertTrue(resp.json()["ok"])
+                        mock_open.assert_called_once()
 
-            mock_open.reset_mock()
-            with TestClient(srv.app, client=("192.168.1.50", 50011)) as lan_client:
-                resp = lan_client.post("/api/open-browser", headers={"X-Companion-Token": token})
-                self.assertEqual(resp.status_code, 403)
-                mock_open.assert_not_called()
+                    mock_open.reset_mock()
+                    with TestClient(srv.app, client=("192.168.1.50", 50011)) as lan_client:
+                        resp = lan_client.post("/api/open-browser", headers={"X-Companion-Token": token})
+                        self.assertEqual(resp.status_code, 403)
+                        mock_open.assert_not_called()
+            finally:
+                iso_engine.stop()
 
 
 class TestLinuxSupport(unittest.TestCase):

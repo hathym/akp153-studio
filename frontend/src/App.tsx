@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Spinner, Surface, Text, useToast } from '@mercuryui/ui';
 import { studioApi } from './api/studioApi';
 import { ActionLibraryDrawer } from './components/ActionLibraryDrawer';
@@ -92,10 +92,13 @@ export function App() {
   const [undoStack, setUndoStack] = useState<StudioConfig[]>([]);
   const [redoStack, setRedoStack] = useState<StudioConfig[]>([]);
   const [clipboardSlot, setClipboardSlot] = useState<SlotConfig | null>(null);
+  const undoBusyRef = useRef(false);
 
   const pushUndoSnapshot = useCallback(() => {
     if (!state?.config) return;
-    const snap: StudioConfig = JSON.parse(JSON.stringify(state.config));
+    const snap: StudioConfig = typeof structuredClone === 'function'
+      ? structuredClone(state.config)
+      : (JSON.parse(JSON.stringify(state.config)) as StudioConfig);
     setUndoStack((prev) => [...prev.slice(-29), snap]);
     setRedoStack([]);
   }, [state]);
@@ -111,32 +114,44 @@ export function App() {
   };
 
   const handleUndo = useCallback(async () => {
-    if (!state?.config || undoStack.length === 0) return;
+    if (!state?.config || undoStack.length === 0 || undoBusyRef.current) return;
+    undoBusyRef.current = true;
     const prevSnap = undoStack[undoStack.length - 1];
-    const curSnap: StudioConfig = JSON.parse(JSON.stringify(state.config));
+    const curSnap: StudioConfig = typeof structuredClone === 'function'
+      ? structuredClone(state.config)
+      : (JSON.parse(JSON.stringify(state.config)) as StudioConfig);
     try {
+      await saves.flush();
       await studioApi.importConfig(prevSnap);
       setUndoStack((s) => s.slice(0, -1));
       setRedoStack((s) => [...s.slice(-29), curSnap]);
       notify('Undid change');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Undo failed', 'danger');
+    } finally {
+      undoBusyRef.current = false;
     }
-  }, [state, undoStack, notify]);
+  }, [state, undoStack, saves, notify]);
 
   const handleRedo = useCallback(async () => {
-    if (!state?.config || redoStack.length === 0) return;
+    if (!state?.config || redoStack.length === 0 || undoBusyRef.current) return;
+    undoBusyRef.current = true;
     const nextSnap = redoStack[redoStack.length - 1];
-    const curSnap: StudioConfig = JSON.parse(JSON.stringify(state.config));
+    const curSnap: StudioConfig = typeof structuredClone === 'function'
+      ? structuredClone(state.config)
+      : (JSON.parse(JSON.stringify(state.config)) as StudioConfig);
     try {
+      await saves.flush();
       await studioApi.importConfig(nextSnap);
       setRedoStack((s) => s.slice(0, -1));
       setUndoStack((s) => [...s.slice(-29), curSnap]);
       notify('Redid change');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Redo failed', 'danger');
+    } finally {
+      undoBusyRef.current = false;
     }
-  }, [state, redoStack, notify]);
+  }, [state, redoStack, saves, notify]);
 
   const handleCopySlot = useCallback(
     (key: number) => {
@@ -300,6 +315,14 @@ export function App() {
     handleTriggerKey,
   ]);
 
+  const codeEditValue = useMemo(
+    () => ({
+      saves,
+      address: JSON.stringify([activeProfile?.id ?? '', activePage?.id ?? '', state?.folder_path ?? [], selectedKey]),
+    }),
+    [saves, activeProfile?.id, activePage?.id, state?.folder_path, selectedKey],
+  );
+
   if (!state || !activeProfile || !activePage) {
     return (
       <div className="studio-loading-screen">
@@ -328,16 +351,18 @@ export function App() {
         folderBreadcrumbs={state.folder_breadcrumbs || [{ depth: 0, name: activePage.name }]}
         previews={state.previews}
         pressedKeys={state.pressed}
-        onSelectProfile={(pid) => void studioApi.activateProfile(pid)}
-        onActivatePage={(idx) => void studioApi.activatePage(idx)}
-        onTriggerKey={(k, isLong) => void handleTriggerKey(k, isLong)}
-        onEnterFolder={(k) => void studioApi.enterFolder(k)}
-        onExitFolder={() => void studioApi.exitFolder()}
-        onToggleSleep={() => void studioApi.toggleSleep()}
+        onSelectProfile={(pid) => void studioApi.activateProfile(pid).catch((e) => notify(e.message, 'danger'))}
+        onActivatePage={(idx) => void studioApi.activatePage(idx).catch((e) => notify(e.message, 'danger'))}
+        onTriggerKey={(k, isLong) => void handleTriggerKey(k, isLong).catch(() => {})}
+        onEnterFolder={(k) => void studioApi.enterFolder(k).catch((e) => notify(e.message, 'danger'))}
+        onExitFolder={() => void studioApi.exitFolder().catch((e) => notify(e.message, 'danger'))}
+        onToggleSleep={() => void studioApi.toggleSleep().catch((e) => notify(e.message, 'danger'))}
+        canExitCompanion={state.meta?.local_admin !== false}
         onExitCompanion={() => {
           setCompanionMode(false);
           const url = new URL(window.location.href);
           url.searchParams.delete('companion');
+          url.searchParams.delete('token');
           window.history.replaceState({}, '', url.toString());
         }}
       />
@@ -623,7 +648,7 @@ export function App() {
           />
         </section>
 
-        <CodeEditContext.Provider value={{ saves, address: JSON.stringify([activeProfile.id, activePage.id, state.folder_path, selectedKey]) }}>
+        <CodeEditContext.Provider value={codeEditValue}>
           <ResizableInspector>
             <SlotInspector
               nativeShortcuts={state.meta?.native_shortcuts}

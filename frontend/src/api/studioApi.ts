@@ -26,12 +26,19 @@ import type {
 
 export function getCompanionToken(): string {
   if (typeof window === 'undefined') return '';
-  const fromUrl = new URLSearchParams(window.location.search).get('token');
+  const url = new URL(window.location.href);
+  const fromUrl = url.searchParams.get('token');
   if (fromUrl) {
     try {
       window.sessionStorage.setItem('akp153_companion_token', fromUrl);
     } catch {
       // Ignore storage failures in private browsing
+    }
+    try {
+      url.searchParams.delete('token');
+      window.history.replaceState({}, '', url.toString());
+    } catch {
+      // Ignore history API restrictions
     }
     return fromUrl;
   }
@@ -52,7 +59,7 @@ export function registerEditFlush(flush: () => Promise<void>) {
 }
 
 async function request<T>(url: string, method = 'GET', body?: unknown): Promise<T> {
-  if (method !== 'GET' && method !== 'PUT' && /^\/api\/(profiles|pages|folder|slots|config|ai|variables)(\/|$)/.test(url)) {
+  if (method !== 'GET' && method !== 'PUT' && /^\/api\/(profiles|pages|folder|slots|config|ai|llm|variables)(\/|$)/.test(url)) {
     await flushEdits?.();
   }
   const headers: Record<string, string> = {};
@@ -132,11 +139,29 @@ export const studioApi = {
   exportProfile: async (id: string, name: string) => {
     await flushEdits?.();
     const res = await fetch(`/api/profiles/${encodeURIComponent(id)}/export`);
-    if (!res.ok) throw new Error((await res.json()).error || 'Export failed');
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || 'Export failed');
+    }
     const href = URL.createObjectURL(await res.blob());
     const link = document.createElement('a');
     link.href = href;
     link.download = `${name.replace(/[^a-zA-Z0-9 _-]/g, '_')}.akp153profile`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(href), 30000);
+  },
+
+  exportConfig: async () => {
+    await flushEdits?.();
+    const res = await fetch('/api/config/export');
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || 'Export failed');
+    }
+    const href = URL.createObjectURL(await res.blob());
+    const link = document.createElement('a');
+    link.href = href;
+    link.download = 'akp153-studio-config.json';
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(href), 30000);
   },
@@ -157,13 +182,13 @@ export const studioApi = {
     request<{ ok: boolean }>('/api/variables', 'POST', { name, operation, value }),
 
   updateProfile: (pid: string, patch: { name?: string; app_match?: string }) =>
-    request<{ ok: boolean }>(`/api/profiles/${pid}`, 'PATCH', patch),
+    request<{ ok: boolean }>(`/api/profiles/${encodeURIComponent(pid)}`, 'PATCH', patch),
 
   deleteProfile: (pid: string) =>
-    request<{ ok: boolean }>(`/api/profiles/${pid}`, 'DELETE'),
+    request<{ ok: boolean }>(`/api/profiles/${encodeURIComponent(pid)}`, 'DELETE'),
 
   activateProfile: (pid: string) =>
-    request<{ ok: boolean }>(`/api/profiles/${pid}/activate`, 'POST'),
+    request<{ ok: boolean }>(`/api/profiles/${encodeURIComponent(pid)}/activate`, 'POST'),
 
   addPage: (name = '') =>
     request<{ ok: boolean }>('/api/pages', 'POST', { name }),
@@ -195,7 +220,7 @@ export const studioApi = {
     const fd = new FormData();
     fd.append('file', file);
     const res = await fetch('/api/icons/upload', { method: 'POST', body: fd });
-    const data = await res.json();
+    const data = await res.json().catch(() => ({ error: res.statusText }));
     if (!res.ok) throw new Error(data.error || 'Upload failed');
     return data as { ok: boolean; filename: string; url: string };
   },
@@ -204,7 +229,7 @@ export const studioApi = {
     const fd = new FormData();
     fd.append('file', file);
     const res = await fetch('/api/icon-packs/import', { method: 'POST', body: fd });
-    const data = await res.json();
+    const data = await res.json().catch(() => ({ error: res.statusText }));
     if (!res.ok) throw new Error(data.error || 'Import failed');
     return data as { ok: boolean; pack: { id: string; name: string; count: number } };
   },
@@ -253,7 +278,7 @@ export const studioApi = {
     const fd = new FormData();
     fd.append('file', file);
     const res = await fetch('/api/plugins/import', { method: 'POST', body: fd });
-    const data = await res.json();
+    const data = await res.json().catch(() => ({ error: res.statusText }));
     if (!res.ok) throw new Error(data.error || 'Plugin import failed');
     return data as { ok: boolean; plugin: InstalledPlugin };
   },

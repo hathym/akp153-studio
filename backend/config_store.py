@@ -1,6 +1,7 @@
 """Validate deck documents before replacement and retain local recovery copies."""
 
 import json
+import os
 import time
 from pathlib import Path
 
@@ -104,6 +105,22 @@ def validated_config(raw):
     for field in ("obs", "llm"):
         if not isinstance(raw.get(field, {}), dict):
             raise ValueError(f"Invalid {field} settings.")
+    obs_cfg = raw.get("obs")
+    if isinstance(obs_cfg, dict) and "port" in obs_cfg:
+        port = obs_cfg["port"]
+        if type(port) is not int or not (1 <= port <= 65535):
+            raise ValueError("Invalid obs port.")
+    llm_cfg = raw.get("llm")
+    if isinstance(llm_cfg, dict):
+        if "temperature" in llm_cfg and (
+            isinstance(llm_cfg["temperature"], bool)
+            or not isinstance(llm_cfg["temperature"], (int, float))
+        ):
+            raise ValueError("Invalid llm temperature.")
+        if "max_tokens" in llm_cfg and (
+            type(llm_cfg["max_tokens"]) is not int or llm_cfg["max_tokens"] < 1
+        ):
+            raise ValueError("Invalid llm max_tokens.")
     for field, limit in (("brightness", 100), ("sleep_timeout_min", None)):
         value = raw.get(field, 0)
         if type(value) is not int or value < 0 or (limit is not None and value > limit):
@@ -115,10 +132,34 @@ def backups(path: Path):
     return sorted((path.parent / "backups").glob("config-*.json"), reverse=True)
 
 
-def _write(path, data):
-    tmp = path.with_suffix(".tmp")
-    tmp.write_bytes(data)
-    tmp.replace(path)
+def _write(path: Path, data: bytes) -> None:
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{time.time_ns()}.tmp")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+    try:
+        fd = os.open(tmp, flags, 0o600)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(data)
+                stream.flush()
+                try:
+                    os.fsync(stream.fileno())
+                except OSError:
+                    pass
+        except Exception:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+            raise
+        if os.name == "posix":
+            try:
+                os.chmod(tmp, 0o600)
+            except OSError:
+                pass
+        os.replace(tmp, path)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def save(path: Path, cfg):

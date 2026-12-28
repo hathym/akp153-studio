@@ -27,7 +27,7 @@ def _replace(manager, current, staged, root):
         if manager.manifests.get(pid) is not current:
             raise ValueError("Installation changed. Check for updates again.")
         proc = manager.processes[pid]
-        restart = proc.pid is not None
+        restart = proc.is_alive() or proc.pid is not None
         manager._updating.add(pid)
     try:
         proc.stop()
@@ -40,9 +40,16 @@ def _replace(manager, current, staged, root):
             manager.reload_manifests()
             if pid not in manager.manifests:
                 raise ValueError("Could not reload the updated plugin.")
+            with manager._lock:
+                updated_proc = manager.processes.get(pid)
+            if updated_proc is not None:
+                updated_proc.reset_crash_history()
         except Exception:
             if dest.exists():
-                dest.rename(root / "failed")
+                try:
+                    dest.rename(root / "failed")
+                except OSError as exc:
+                    raise RuntimeError(f"Restore the previous plugin from {backup}") from exc
             try:
                 backup.rename(dest)
             except OSError as exc:
@@ -55,7 +62,10 @@ def _replace(manager, current, staged, root):
         if restart:
             manager.ensure_plugin_running(pid)
         manager._broadcast_plugins()
-    backup.rename(root / "previous")
+    try:
+        backup.rename(root / "previous")
+    except OSError:
+        pass
     manager.engine.add_log("ok", f"Updated {current.name} from {current.version} to {staged.version}")
 
 

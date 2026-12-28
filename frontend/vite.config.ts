@@ -14,6 +14,8 @@ export default defineConfig(({ command }) => ({
     proxy: {
       '/api': 'http://127.0.0.1:8765',
       '/icons': 'http://127.0.0.1:8765',
+      '/plugins': 'http://127.0.0.1:8765',
+      '/icon-packs': 'http://127.0.0.1:8765',
       '/ws': {
         target: 'ws://127.0.0.1:8765',
         ws: true,

@@ -188,9 +188,8 @@ const commands = $('pre code');
 const windowsCommands = commands.textContent;
 const unixCommands = [
   ...windowsCommands.split('\n').slice(0, 2),
-  'python3 -m venv .venv',
-  '.venv/bin/python -m pip install -r requirements.txt',
-  'bash start_studio.sh'
+  'uv sync',
+  './start_studio.sh'
 ].join('\n');
 
 function renderCommands(source) {
@@ -227,7 +226,7 @@ selectPlatform(platforms[/mac/i.test(os) ? 2 : /linux/i.test(os) ? 1 : 0]);
 
 // Keep the bundled release links until all builds for this source version exist.
 async function checkRelease() {
-  const tag = 'v1.6.0';
+  const tag = 'v1.7.2';
   const base = 'https://github.com/hathym/akp153-studio/releases/';
   const links = [...document.querySelectorAll('#install a[href*="/releases/"]')];
   const bundled = $('.build-version').textContent;

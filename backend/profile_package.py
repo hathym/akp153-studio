@@ -57,6 +57,12 @@ def _prepare(profile, importing=False, plugins=None):
                             params["context_id"] = new_id("ctx")
                     if action["type"] == "profile" and params.get("profile_id") == old_id:
                         params["profile_id"] = profile["id"]
+                    if importing and action["type"] == "widget" and params.get("kind") == "python_widget":
+                        params["untrusted"] = True
+            if importing and isinstance(slot.get("widgets"), list):
+                for layer in slot["widgets"]:
+                    if isinstance(layer, dict) and layer.get("kind") == "python_widget":
+                        layer["untrusted"] = True
             for field in ("style", "style_on"):
                 style = slot.get(field, {})
                 if style.get("image"):

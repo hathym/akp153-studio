@@ -23,6 +23,7 @@ except Exception:
 _CACHE_LOCK = threading.Lock()
 _IMG_CACHE: OrderedDict[str, Image.Image] = OrderedDict()
 _MAX_CACHE_ITEMS = 128
+_MAX_IMAGE_PAYLOAD_BYTES = 4 * 1024 * 1024  # 4 MB SVG / data-URI cap
 
 
 def has_svg_renderer() -> bool:
@@ -98,11 +99,12 @@ def decode_plugin_image(
 ) -> Optional[Image.Image]:
     """Decode an Elgato `setImage` payload (data URI, raw SVG, or plugin relative file) into RGBA Image."""
     raw = str(image_ref or "").strip()
-    if not raw:
+    if not raw or len(raw) > _MAX_IMAGE_PAYLOAD_BYTES:
         return None
 
-    # 1. Raw SVG markup
-    if raw.lstrip().startswith("<svg"):
+    # 1. Raw SVG markup (including optional <?xml ...?> prolog)
+    raw_head = raw.lstrip()
+    if raw_head.startswith("<svg") or (raw_head.startswith("<?xml") and "<svg" in raw_head[:512].lower()):
         return rasterize_svg_string(raw, size=size, resources_dir=plugin_dir)
 
     # 2. Data URI (data:image/png;base64,... or data:image/svg+xml,...)
@@ -154,13 +156,13 @@ def decode_plugin_image(
             return cached
         if fp.suffix.lower() == ".svg":
             try:
+                if fp.stat().st_size > _MAX_IMAGE_PAYLOAD_BYTES:
+                    return None
                 svg_str = fp.read_text(encoding="utf-8", errors="replace")
             except OSError:
                 return None
-            out = rasterize_svg_string(svg_str, size=size, resources_dir=fp.parent)
-            if out is not None:
-                _cache_put(cache_key, out)
-            return out
+            # rasterize_svg_string already caches by SVG hash; avoid double-caching
+            return rasterize_svg_string(svg_str, size=size, resources_dir=fp.parent)
         try:
             with Image.open(fp) as im:
                 out = _fit_rgba(im, size)

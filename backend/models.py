@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import secrets
 import sys
 import uuid
@@ -330,6 +331,70 @@ def ensure_valid_config(raw: dict[str, Any]) -> dict[str, Any]:
     return cfg
 
 
+_SENSITIVE_HEADER_KEYS = {
+    "authorization",
+    "proxy-authorization",
+    "x-api-key",
+    "api-key",
+    "apikey",
+    "x-auth-token",
+    "cookie",
+    "set-cookie",
+    "x-companion-token",
+}
+
+
+def _redact_action_secrets(action: Any) -> None:
+    if not isinstance(action, dict):
+        return
+    params = action.get("params")
+    if not isinstance(params, dict):
+        return
+    if action.get("type") == "http":
+        headers = params.get("headers")
+        if isinstance(headers, dict):
+            for k in list(headers.keys()):
+                if str(k).strip().lower() in _SENSITIVE_HEADER_KEYS:
+                    headers[k] = ""
+        elif isinstance(headers, str) and headers.strip():
+            # Redact raw JSON/line headers containing sensitive keys
+            try:
+                parsed = json.loads(headers)
+                if isinstance(parsed, dict):
+                    changed = False
+                    for k in list(parsed.keys()):
+                        if str(k).strip().lower() in _SENSITIVE_HEADER_KEYS:
+                            parsed[k] = ""
+                            changed = True
+                    if changed:
+                        params["headers"] = json.dumps(parsed)
+            except Exception:
+                redacted_lines = []
+                for line in headers.splitlines():
+                    if ":" in line and line.split(":", 1)[0].strip().lower() in _SENSITIVE_HEADER_KEYS:
+                        redacted_lines.append(f"{line.split(':', 1)[0]}: ")
+                    else:
+                        redacted_lines.append(line)
+                params["headers"] = "\n".join(redacted_lines)
+    if action.get("type") == "if_else":
+        _redact_action_secrets(params.get("then"))
+        _redact_action_secrets(params.get("else"))
+    if action.get("type") == "multi" and isinstance(params.get("steps"), list):
+        for step in params["steps"]:
+            _redact_action_secrets(step)
+
+
+def _redact_slots_secrets(slots: Any) -> None:
+    if not isinstance(slots, dict):
+        return
+    for slot in slots.values():
+        if not isinstance(slot, dict):
+            continue
+        for field in ("action", "action_on", "action_long"):
+            _redact_action_secrets(slot.get(field))
+        _redact_slots_secrets(slot.get("folder_slots"))
+
+
 def redact_config_secrets(cfg: dict[str, Any]) -> dict[str, Any]:
     """Return a deep copy of studio config with API keys, passwords, and tokens stripped."""
     clean = copy.deepcopy(cfg)
@@ -338,4 +403,10 @@ def redact_config_secrets(cfg: dict[str, Any]) -> dict[str, Any]:
         clean["llm"]["api_key"] = ""
     if isinstance(clean.get("obs"), dict):
         clean["obs"]["password"] = ""
+    for prof in clean.get("profiles") or []:
+        if not isinstance(prof, dict):
+            continue
+        for page in prof.get("pages") or []:
+            if isinstance(page, dict):
+                _redact_slots_secrets(page.get("slots"))
     return clean

@@ -1,19 +1,32 @@
 """AI drafts must not change keys or execute generated scripts."""
 import json
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from starlette.testclient import TestClient
 
 from backend import server
+from backend.engine import StudioEngine
 
 
 class WidgetGeneratorTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.engine = StudioEngine(Path(self._tmp.name))
+        self.enterContext(patch.object(server, "engine", self.engine))
+
+    def tearDown(self):
+        self.engine.stop()
+        self._tmp.cleanup()
+
     def generate(self, result, **body):
         with patch("backend.llm_ctrl.chat_completion", return_value=json.dumps(result)), \
-                patch.object(server.engine, "update_slot") as save:
-            response = TestClient(server.app).post("/api/llm/generate-widget",
-                                                   json={"description": "widget", **body})
+                patch.object(self.engine, "update_slot") as save, \
+                TestClient(server.app) as client:
+            response = client.post("/api/llm/generate-widget",
+                                   json={"description": "widget", **body})
             save.assert_not_called()
             return response
 

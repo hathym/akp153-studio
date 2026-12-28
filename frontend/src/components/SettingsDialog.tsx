@@ -236,6 +236,14 @@ export function SettingsDialog({
 
   useEffect(() => {
     if (open) {
+      setObsHost(obs.host);
+      setObsPort(obs.port);
+      setObsPass(obs.password);
+    }
+  }, [open, obs.host, obs.port, obs.password]);
+
+  useEffect(() => {
+    if (open) {
       setLlmBaseUrl(llm.base_url);
       setLlmApiKey(llm.api_key);
       setLlmModel(llm.model);
@@ -959,11 +967,13 @@ export function SettingsDialog({
 
                   {companionInfo && (
                     <div className="studio-companion-qr-row">
-                      <div
-                        className="studio-qr-box"
-                        aria-label="Companion QR Code"
-                        dangerouslySetInnerHTML={{ __html: companionInfo.qr_svg }}
-                      />
+                      <div className="studio-qr-box" aria-label="Companion QR Code">
+                        <img
+                          src={`data:image/svg+xml;utf8,${encodeURIComponent(companionInfo.qr_svg)}`}
+                          alt="Companion QR Code"
+                          style={{ width: '100%', height: '100%', display: 'block' }}
+                        />
+                      </div>
                       <div className="studio-qr-meta">
                         <Text size="xs" weight="semibold">
                           Scan on Phone or Tablet
@@ -1063,10 +1073,9 @@ export function SettingsDialog({
                       size="sm"
                       leftIcon={<Download size={14} />}
                       onClick={() => {
-                        const a = document.createElement('a');
-                        a.href = '/api/config/export';
-                        a.download = 'akp153-studio-config.json';
-                        a.click();
+                        void studioApi.exportConfig().catch((err) => {
+                          onNotify?.(err instanceof Error ? err.message : 'Export failed', 'danger');
+                        });
                       }}
                     >
                       Export JSON
