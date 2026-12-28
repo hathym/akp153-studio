@@ -661,7 +661,16 @@ def _gh_download_existing_checksums(gh: str, tag: str, repo: str = "") -> str:
 
 def default_release_notes(version: str) -> str:
     changes = ""
-    if version == "1.7.2":
+    if version == "1.7.3":
+        changes = """### Security hardening & plugin safety
+
+- **Local API & CSRF protection:** Block DNS rebinding (`Host` validation), enforce same-origin `Origin`/`Sec-Fetch-Site` checks on state-changing endpoints, fail closed on localhost detection, and validate OBS host/port inputs.
+- **Secret & import safety:** Prevent saved LLM API keys from being sent to modified base URLs during connection tests, strip `Authorization`/`X-API-Key` headers during config redaction, write owner-only (`0600`) config permissions on POSIX, and mark Python widgets in imported profiles as untrusted until saved.
+- **Plugin sandbox hardening:** Restrict plugin WebSocket origins and reject unauthorized plugin UUID registrations, add `nosniff` and `frame-ancestors 'self'` CSP headers to Property Inspector assets, and block path-traversal plugin IDs.
+- **Reliability fixes:** Preserve OBS recording elapsed time and chapters while paused, keep `-`/`+` keys intact in hotkey combos (`Ctrl+-`, `Ctrl++`), bypass system proxies for localhost startup probes, and improve plugin catalog/OS detection.
+
+"""
+    elif version == "1.7.2":
         changes = """### Faster Python code editor & reliable autosave
 
 - Buffer keystrokes locally inside the Python code editor and flush on blur, navigation, or Test Run so typing stays responsive without redundant slot writes.
