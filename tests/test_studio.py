@@ -315,9 +315,17 @@ class TestPackagingAndDesktopOptions(unittest.TestCase):
             ):
                 self.assertEqual(paths.get_data_dir(), fake_xdg / "akp153-studio")
 
-                # Creating a sibling data/ folder enables portable mode on all platforms
+                # Creating an empty writable sibling data/ folder enables portable mode
                 portable_data = fake_exe.parent / "data"
                 portable_data.mkdir()
+                self.assertEqual(paths.get_data_dir(), portable_data)
+
+                # An unrelated non-empty data/ folder (without config.json or portable.flag) is ignored
+                (portable_data / "unrelated_entry").write_text("catalog", encoding="utf-8")
+                self.assertEqual(paths.get_data_dir(), fake_xdg / "akp153-studio")
+
+                # Presence of config.json inside data/ re-enables portable mode
+                (portable_data / "config.json").write_text("{}", encoding="utf-8")
                 self.assertEqual(paths.get_data_dir(), portable_data)
 
     def test_open_in_browser_setting_and_endpoint_security(self) -> None:
