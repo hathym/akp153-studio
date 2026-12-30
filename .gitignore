@@ -29,6 +29,10 @@ frontend/dist/
 .vite/
 .cloudflare/
 
+# Launch film build artifacts and third-party source audio (downloaded locally, not redistributed)
+launch-film/work/
+launch-film/audio/
+
 # OS & editor artifacts
 .DS_Store
 Thumbs.db

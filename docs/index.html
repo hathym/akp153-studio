@@ -17,6 +17,7 @@
   <header>
     <nav class="wrap" aria-label="Main">
       <a class="brand" href="#top"><img src="deck.svg" width="36" height="32" alt="">AKP153 Studio</a>
+      <a href="#film">Film</a>
       <a href="#screenshots">Studio</a>
       <a href="#install">Download</a>
       <a href="https://github.com/hathym/akp153-studio/tree/main/docs">Docs ↗</a>
@@ -36,7 +37,10 @@
           <a href="https://github.com/hathym/akp153-studio"><b>&lt;/&gt;</b> View source</a>
         </div>
         <small>Windows &nbsp;·&nbsp; Linux &nbsp;·&nbsp; macOS</small>
-        <a class="live-link" href="#live">1.8.1 source preview &middot; Live Deck &darr;</a>
+        <div class="hero-links">
+          <a class="live-link" href="#film">Watch launch film (0:25) &darr;</a>
+          <a class="live-link live-link-muted" href="#live">1.8.1 Live Deck &darr;</a>
+        </div>
       </div>
       <div class="demo" aria-label="Interactive deck simulation" role="group">
         <div class="device">
@@ -60,6 +64,37 @@
           </div>
         </div>
         <output aria-live="polite"></output>
+      </div>
+    </section>
+    <section class="wrap film" id="film" aria-labelledby="film-heading">
+      <div class="row">
+        <div>
+          <small>LAUNCH FILM · 0:25 · 1080P60</small>
+          <h2 id="film-heading">18 LCD keys. All live.</h2>
+        </div>
+        <p class="film-summary">Layered button widgets, OBS tally sync, and Live Deck MCP prompts — in twenty-five seconds.</p>
+      </div>
+      <div class="film-stage">
+        <video
+          id="launch-video"
+          controls
+          playsinline
+          preload="metadata"
+          width="1920"
+          height="1080"
+          poster="media/akp153-studio-launch-poster.jpg"
+        >
+          <source src="media/akp153-studio-launch.mp4" type="video/mp4">
+          <p>Your browser cannot play this video. <a href="media/akp153-studio-launch.mp4">Download the launch film (MP4, 5.4 MB)</a>.</p>
+        </video>
+        <button class="film-play" type="button" aria-label="Watch AKP153 Studio launch film with sound">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.14v13.72a1 1 0 0 0 1.52.85l11.2-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14Z"/></svg>
+          <span>Watch with sound</span>
+        </button>
+      </div>
+      <div class="film-meta">
+        <span>1080p60 · Stereo</span>
+        <span>Music: <a href="https://www.scottbuckley.com.au/library/origami/">'Origami' by Scott Buckley</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>) · FX: <a href="https://kenney.nl/assets/interface-sounds">Kenney</a> &amp; <a href="https://bigsoundbank.com/whoosh-7-s1800.html">BigSoundBank</a> (CC0)</span>
       </div>
     </section>
     <section class="wrap setup workflow" id="live">

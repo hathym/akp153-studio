@@ -1,0 +1,98 @@
+[
+  {
+    "frame": 0,
+    "kind": "copy",
+    "label": "Opening title introduces the 18-key hardware",
+    "line": "18 LCD keys.",
+    "role": "hook",
+    "readable": 24,
+    "read_until": 124,
+    "carry": "the 18-key grid geometry"
+  },
+  {
+    "frame": 124,
+    "kind": "action",
+    "label": "Title rewrites to 'All live.' as the AKP153 deck rises and Record key triggers side LCD tally",
+    "line": "All live.",
+    "role": "promise",
+    "feature": "Hardware HID & Live Tally",
+    "readable": 152,
+    "read_until": 316,
+    "carry": "the active vermilion side LCD strip"
+  },
+  {
+    "frame": 336,
+    "kind": "effect",
+    "label": "Halftone crossing flips Paper to Studio Dark; hero OBS key stacks live timer, audio bars, and CPU ring",
+    "line": "Layer live data on any key.",
+    "role": "proof",
+    "feature": "Button Widgets",
+    "readable": 362,
+    "read_until": 524,
+    "carry": "the layered OBS Record key"
+  },
+  {
+    "frame": 528,
+    "kind": "action",
+    "label": "Hero key pulls back into the full 18-key Kanban and OBS studio deck",
+    "line": "OBS, scripts, 220+ plugins.",
+    "role": "breadth",
+    "feature": "Widgets, OBS & OpenAction Plugins",
+    "readable": 556,
+    "read_until": 664,
+    "carry": "the 5x3 main LCD key grid"
+  },
+  {
+    "frame": 672,
+    "kind": "action",
+    "label": "Live Deck MCP prompt ripples across the 15 keys asking 'Which tests should I run?'",
+    "line": "Your agent asks on the deck.",
+    "role": "signature",
+    "feature": "Live Deck MCP",
+    "readable": 700,
+    "read_until": 822,
+    "carry": "the Fast choice key in mint"
+  },
+  {
+    "frame": 816,
+    "kind": "action",
+    "label": "Fast key pressed; 10 keys fill 10% to 100% progress then restore Dev shortcuts automatically",
+    "line": "12 passed. Shortcuts back.",
+    "role": "payoff",
+    "feature": "Live Deck Progress & Auto-Restore",
+    "readable": 896,
+    "read_until": 998,
+    "carry": "the restored Dev key layout"
+  },
+  {
+    "frame": 1008,
+    "kind": "effect",
+    "label": "Halftone sweep returns to Paper; deck cycles Dev, Stream, and Media profiles",
+    "line": "One deck. Every workflow.",
+    "role": "versatility",
+    "feature": "Profiles & Automation",
+    "readable": 1034,
+    "read_until": 1164,
+    "carry": "the 18-key chassis silhouette"
+  },
+  {
+    "frame": 1176,
+    "kind": "copy",
+    "label": "Cross-platform support arrives on beat as the 18 keys begin folding into the mark",
+    "line": "Windows. Linux. macOS.",
+    "role": "platform",
+    "readable": 1202,
+    "read_until": 1308,
+    "carry": "the 4 left tiles and vermilion side bar"
+  },
+  {
+    "frame": 1344,
+    "kind": "brand",
+    "label": "18-key hardware locks into exact deck.svg mark alongside AKP153 Studio. and akp153.stream",
+    "line": "AKP153 Studio.",
+    "role": "brand",
+    "readable": 1354,
+    "read_until": 1500,
+    "carry": "the settled brand mark"
+  }
+]

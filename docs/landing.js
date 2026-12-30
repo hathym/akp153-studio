@@ -271,6 +271,33 @@ platforms.forEach(button => button.onclick = () => selectPlatform(button));
 const os = navigator.userAgentData?.platform || navigator.platform;
 selectPlatform(platforms[/mac/i.test(os) ? 2 : /linux/i.test(os) ? 1 : 0]);
 
+const launchVideo = $('#launch-video');
+const filmStage = launchVideo?.closest('.film-stage');
+const filmPlay = filmStage?.querySelector('.film-play');
+if (launchVideo && filmStage && filmPlay) {
+  let filmStarted = false;
+  const syncFilmState = () => {
+    const active = !launchVideo.paused && !launchVideo.ended;
+    filmStage.classList.toggle('is-playing', active);
+    filmPlay.hidden = active || filmStarted;
+  };
+  filmPlay.onclick = () => {
+    launchVideo.muted = false;
+    launchVideo.play().catch(() => {});
+  };
+  launchVideo.addEventListener('play', syncFilmState);
+  launchVideo.addEventListener('playing', () => {
+    filmStarted = true;
+    syncFilmState();
+  });
+  launchVideo.addEventListener('pause', syncFilmState);
+  launchVideo.addEventListener('ended', () => {
+    launchVideo.currentTime = 0;
+    filmStarted = false;
+    syncFilmState();
+  });
+}
+
 // All links fall back to the latest published release if asset discovery fails.
 async function checkRelease() {
   try {
