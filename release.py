@@ -661,7 +661,15 @@ def _gh_download_existing_checksums(gh: str, tag: str, repo: str = "") -> str:
 
 def default_release_notes(version: str) -> str:
     changes = ""
-    if version == "1.8.1":
+    if version == "1.8.2":
+        changes = """### UI & theme polish
+
+- Upgrade `@mercuryui/ui` to `0.3.2`.
+- Align dark-theme (`.mx-ink`) selectors and semantic surface/text CSS tokens across the Python code editor, Live Deck controls, segmented toggles, and plugin manager cards.
+- Add the AKP153 Studio launch showcase video to the documentation site.
+
+"""
+    elif version == "1.8.1":
         changes = """### Live Deck usability
 
 - Configure local MCP and webhooks in **Settings → Live Deck**. Copy setup snippets for Codex, Claude Code, VS Code or other Streamable HTTP clients.

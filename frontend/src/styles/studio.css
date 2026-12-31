@@ -1080,23 +1080,30 @@
     color: var(--mx-color-text-muted);
   }
 
-  :root[data-theme='dark'] .py-tok-keyword {
+  :root[data-theme='dark'] .py-tok-keyword,
+  .mx-ink .py-tok-keyword {
     color: var(--mx-palette-periwinkle);
   }
-  :root[data-theme='dark'] .py-tok-string {
+  :root[data-theme='dark'] .py-tok-string,
+  .mx-ink .py-tok-string {
     color: var(--mx-palette-pistachio);
   }
-  :root[data-theme='dark'] .py-tok-number {
+  :root[data-theme='dark'] .py-tok-number,
+  .mx-ink .py-tok-number {
     color: var(--mx-palette-tangerine);
   }
-  :root[data-theme='dark'] .py-tok-builtin {
+  :root[data-theme='dark'] .py-tok-builtin,
+  .mx-ink .py-tok-builtin {
     color: var(--mx-palette-sky);
   }
   :root[data-theme='dark'] .py-tok-defname,
-  :root[data-theme='dark'] .py-tok-decorator {
+  :root[data-theme='dark'] .py-tok-decorator,
+  .mx-ink .py-tok-defname,
+  .mx-ink .py-tok-decorator {
     color: var(--mx-palette-butter);
   }
-  :root[data-theme='dark'] .py-tok-call {
+  :root[data-theme='dark'] .py-tok-call,
+  .mx-ink .py-tok-call {
     color: var(--mx-palette-bubblegum);
   }
 
@@ -1614,7 +1621,8 @@
     color: var(--mx-color-text); background: var(--mx-color-surface);
     border: 1px solid var(--mx-color-rim-strong); border-radius: 7px; font: inherit; color-scheme: light;
   }
-  :root[data-theme=dark] .live-field select { color-scheme: dark; }
+  :root[data-theme=dark] .live-field select,
+  .mx-ink .live-field select { color-scheme: dark; }
   .live-inline-field select { width: auto; max-width: 100%; text-overflow: ellipsis; }
   .live-field input { min-width: 0; }
   .live-field progress, .notification-progress { width: 100%; accent-color: var(--mx-color-accent); }
@@ -2210,7 +2218,8 @@
     color: var(--mx-palette-milk);
   }
 
-  :root[data-theme='dark'] .studio-mini-seg-btn.active {
+  :root[data-theme='dark'] .studio-mini-seg-btn.active,
+  .mx-ink .studio-mini-seg-btn.active {
     background: var(--mx-palette-butter);
     color: var(--mx-palette-ink);
   }
@@ -2705,7 +2714,7 @@
     padding: 12px;
     border-radius: 12px;
     border: 1px solid var(--mx-color-rim);
-    background: var(--mx-color-surface-elevated, rgba(255, 255, 255, 0.03));
+    background: var(--mx-color-surface-raised);
   }
 
   .studio-plugin-card-head {
@@ -2751,7 +2760,7 @@
 
   .studio-plugin-meta {
     font-size: 11px;
-    color: var(--mx-color-ink-muted);
+    color: var(--mx-color-text-muted);
     font-weight: 400;
   }
 
@@ -2799,13 +2808,13 @@
     width: 26px;
     height: 26px;
     border-radius: 7px;
-    color: var(--mx-color-ink-muted);
+    color: var(--mx-color-text-muted);
     border: 1px solid var(--mx-color-rim);
     text-decoration: none;
   }
 
   .studio-catalog-repo-link:hover {
-    color: var(--mx-color-ink);
+    color: var(--mx-color-text);
     border-color: var(--mx-color-accent);
   }
 

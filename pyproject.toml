@@ -1,6 +1,6 @@
 [project]
 name = "akp153-studio"
-version = "1.8.1"
+version = "1.8.2"
 description = "Cross-platform desktop studio for the AKP153 macro deck"
 readme = "README.md"
 license = { file = "LICENSE" }
